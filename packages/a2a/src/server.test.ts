@@ -20,7 +20,7 @@ import {
   type ExecutionEventBus,
   RequestContext,
 } from '@a2a-js/sdk/server';
-import { Role, type Message } from '@a2a-js/sdk';
+import { Role, TaskState, type Message } from '@a2a-js/sdk';
 import { TokenVerifier } from '@keycardai/oauth/server';
 import type { AccessToken } from '@keycardai/oauth/server';
 import { JWTSigner, type PrivateKeyring } from '@keycardai/oauth';
@@ -265,6 +265,29 @@ describe('jsonRpcHandler with KeycardUser (A2A 1.0 dispatch)', () => {
   });
 });
 
+describe('KeycardUser identity', () => {
+  it('row 20: uses the verified subject instead of the shared client ID', () => {
+    const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'shared-client', sub: 'user-a' });
+    expect(user.userName).toBe('user-a');
+  });
+
+  it.each([
+    ['single', { sub: 'agent-a' }],
+    ['nested', { sub: 'agent-b', act: { sub: 'agent-a' } }],
+  ] as const)('row 21: a %s actor claim does not change ownership', (_kind, act) => {
+    const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'agent-a-client', sub: 'user-a', act });
+    expect(user.userName).toBe('user-a');
+  });
+
+  it.each([
+    ['subject equals client ID', { sub: VALID_TOKEN.clientId }],
+    ['absent subject', {}],
+    ['empty subject', { sub: '' }],
+  ] as const)('row 22: uses the client ID for a client credentials token with %s', (_kind, claims) => {
+    expect(new KeycardUser({ ...VALID_TOKEN, ...claims }).userName).toBe(VALID_TOKEN.clientId);
+  });
+});
+
 describe('getKeycardAuth', () => {
   it('returns null when context has no user', () => {
     const ctx = new RequestContext(
@@ -301,6 +324,58 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
     );
     return app;
   }
+
+  it('row 23: only the task owner can read history when two users share an OAuth client', async () => {
+    const verifier = makeVerifier(null);
+    jest.mocked(verifier.verifyToken).mockImplementation(async (token) => {
+      if (token !== 'user-a' && token !== 'user-b') return null;
+      return { ...VALID_TOKEN, token, clientId: 'shared-client', sub: token };
+    });
+    const executor: AgentExecutor = {
+      async execute(context, eventBus) {
+        eventBus.publish({
+          kind: 'task',
+          data: {
+            id: context.taskId,
+            contextId: context.contextId,
+            status: { state: TaskState.TASK_STATE_COMPLETED, message: undefined, timestamp: undefined },
+            artifacts: [],
+            history: [context.userMessage],
+            metadata: undefined,
+          },
+        });
+        eventBus.finished();
+      },
+      async cancelTask() {},
+    };
+    const requestHandler = createKeycardRequestHandler(executor, buildAgentCard(CONFIG));
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/a2a/jsonrpc',
+      requireBearerAuth({ verifier }),
+      jsonRpcHandler({ requestHandler, userBuilder: keycardUserBuilder() }),
+    );
+
+    const call = (token: string) => request(app)
+      .post('/a2a/jsonrpc')
+      .set('Authorization', `Bearer ${token}`)
+      .set('A2A-Version', '1.0');
+    const created = await call('user-a').send(sendMessageRequest('owner history'));
+    expect(created.body.error).toBeUndefined();
+    const taskId = created.body.result.task.id;
+    expect(taskId).toBeTruthy();
+
+    const getTask = { jsonrpc: '2.0', id: 'get-1', method: 'GetTask', params: { id: taskId, historyLength: 1 } };
+    const other = await call('user-b').send(getTask);
+    expect(other.body.error?.code).toBe(-32001);
+    expect(other.body.result).toBeUndefined();
+
+    const owner = await call('user-a').send(getTask);
+    expect(owner.body.error).toBeUndefined();
+    expect(owner.body.result.id).toBe(taskId);
+    expect(owner.body.result.history[0].parts).toEqual([{ text: 'owner history' }]);
+  });
 
   it('returns 401 with a WWW-Authenticate challenge when Authorization header is missing', async () => {
     const app = makeKeycardApp(VALID_TOKEN);

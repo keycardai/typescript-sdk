@@ -44,7 +44,7 @@ export class KeycardUser implements User {
   }
 
   get userName(): string {
-    return this.accessToken.clientId;
+    return this.accessToken.sub || this.accessToken.clientId;
   }
 }
 
