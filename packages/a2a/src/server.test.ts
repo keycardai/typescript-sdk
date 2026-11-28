@@ -20,7 +20,7 @@ import {
   type ExecutionEventBus,
   RequestContext,
 } from '@a2a-js/sdk/server';
-import { Role, type Message } from '@a2a-js/sdk';
+import { Role, TaskState, type Message } from '@a2a-js/sdk';
 import { TokenVerifier } from '@keycardai/oauth/server';
 import type { AccessToken } from '@keycardai/oauth/server';
 import { JWTSigner, type PrivateKeyring } from '@keycardai/oauth';
@@ -34,8 +34,11 @@ const CONFIG = {
   description: 'A test agent',
 };
 
+const ISSUER = 'https://zone-a.example/';
+
 const VALID_TOKEN: AccessToken = {
   token: 'valid-jwt',
+  issuer: ISSUER,
   clientId: 'svc-x',
   scopes: ['read'],
 };
@@ -265,6 +268,35 @@ describe('jsonRpcHandler with KeycardUser (A2A 1.0 dispatch)', () => {
   });
 });
 
+describe('KeycardUser identity', () => {
+  it('row 20: uses the verified issuer and subject and preserves the trailing slash', () => {
+    const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'shared-client', sub: 'user-a' });
+    expect(user.userName).toBe('["sub","https://zone-a.example/","user-a"]');
+  });
+
+  it('row 20: preserves Unicode and JSON escapes in the verified subject', () => {
+    const user = new KeycardUser({ ...VALID_TOKEN, sub: 'é"\\\n🚀' });
+    expect(user.userName).toBe('["sub","https://zone-a.example/","é\\"\\\\\\n🚀"]');
+  });
+
+  it.each([
+    ['single', { sub: 'agent-a' }],
+    ['nested', { sub: 'agent-b', act: { sub: 'agent-a' } }],
+  ] as const)('row 21: a %s actor claim does not change ownership', (_kind, act) => {
+    const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'agent-a-client', sub: 'user-a', act });
+    expect(user.userName).toBe('["sub","https://zone-a.example/","user-a"]');
+  });
+
+  it.each([
+    ['subject equals client ID', { sub: 'agent-a-client' }, '["sub","https://zone-a.example/","agent-a-client"]'],
+    ['absent subject', {}, '["client_id","https://zone-a.example/","agent-a-client"]'],
+    ['empty subject', { sub: '' }, '["client_id","https://zone-a.example/","agent-a-client"]'],
+  ] as const)('row 22: distinguishes owner kinds with %s', (_kind, claims, expected) => {
+    const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'agent-a-client', ...claims });
+    expect(user.userName).toBe(expected);
+  });
+});
+
 describe('getKeycardAuth', () => {
   it('returns null when context has no user', () => {
     const ctx = new RequestContext(
@@ -301,6 +333,82 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
     );
     return app;
   }
+
+  it.each([
+    ['23: users on one issuer sharing an OAuth client', ISSUER, 'user-b', '["sub","https://zone-a.example/","user-b"]'],
+    ['24: users with the same subject across issuers', 'https://zone-b.example/', 'user-a', '["sub","https://zone-b.example/","user-a"]'],
+  ] as const)('row %s can only read their own task history', async (_row, secondIssuer, secondSubject, secondOwner) => {
+    const verifier = makeVerifier(null);
+    jest.mocked(verifier.verifyToken).mockImplementation(async (token) => {
+      if (token !== 'user-a' && token !== 'user-b') return null;
+      const identity = token === 'user-a'
+        ? { issuer: ISSUER, sub: 'user-a' }
+        : { issuer: secondIssuer, sub: secondSubject };
+      return { ...VALID_TOKEN, token, clientId: 'shared-client', ...identity };
+    });
+    const owners: string[] = [];
+    const executor: AgentExecutor = {
+      async execute(context, eventBus) {
+        owners.push(context.context?.user?.userName ?? '');
+        eventBus.publish({
+          kind: 'task',
+          data: {
+            id: context.taskId,
+            contextId: context.contextId,
+            status: { state: TaskState.TASK_STATE_COMPLETED, message: undefined, timestamp: undefined },
+            artifacts: [],
+            history: [context.userMessage],
+            metadata: undefined,
+          },
+        });
+        eventBus.finished();
+      },
+      async cancelTask() {},
+    };
+    const requestHandler = createKeycardRequestHandler(executor, buildAgentCard(CONFIG));
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/a2a/jsonrpc',
+      requireBearerAuth({ verifier }),
+      jsonRpcHandler({ requestHandler, userBuilder: keycardUserBuilder() }),
+    );
+
+    const call = (token: string) => request(app)
+      .post('/a2a/jsonrpc')
+      .set('Authorization', `Bearer ${token}`)
+      .set('A2A-Version', '1.0');
+    const created = await call('user-a').send(sendMessageRequest('owner history'));
+    expect(created.body.error).toBeUndefined();
+    const taskId = created.body.result.task.id;
+    expect(taskId).toBeTruthy();
+    const second = await call('user-b').send(sendMessageRequest('second owner history', 'req-2'));
+    expect(second.body.error).toBeUndefined();
+    const secondTaskId = second.body.result.task.id;
+    expect(secondTaskId).toBeTruthy();
+    expect(secondTaskId).not.toBe(taskId);
+    expect(owners).toEqual(['["sub","https://zone-a.example/","user-a"]', secondOwner]);
+
+    const getTask = { jsonrpc: '2.0', id: 'get-1', method: 'GetTask', params: { id: taskId, historyLength: 1 } };
+    const other = await call('user-b').send(getTask);
+    expect(other.body.error?.code).toBe(-32001);
+    expect(other.body.result).toBeUndefined();
+
+    const owner = await call('user-a').send(getTask);
+    expect(owner.body.error).toBeUndefined();
+    expect(owner.body.result.id).toBe(taskId);
+    expect(owner.body.result.history[0].parts).toEqual([{ text: 'owner history' }]);
+
+    const getSecondTask = { ...getTask, params: { ...getTask.params, id: secondTaskId } };
+    const denied = await call('user-a').send(getSecondTask);
+    expect(denied.body.error?.code).toBe(-32001);
+    expect(denied.body.result).toBeUndefined();
+
+    const secondTask = await call('user-b').send(getSecondTask);
+    expect(secondTask.body.error).toBeUndefined();
+    expect(secondTask.body.result.id).toBe(secondTaskId);
+    expect(secondTask.body.result.history[0].parts).toEqual([{ text: 'second owner history' }]);
+  });
 
   it('returns 401 with a WWW-Authenticate challenge when Authorization header is missing', async () => {
     const app = makeKeycardApp(VALID_TOKEN);
@@ -358,6 +466,18 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
       .send(sendMessageRequest());
     expect(res.status).toBe(401);
     expect(res.headers['www-authenticate']).toContain('error="invalid_token"');
+  });
+
+  it.each([undefined, ''])('rejects a branded token with issuer %p before dispatch', async (issuer) => {
+    const app = makeKeycardApp({ ...VALID_TOKEN, issuer });
+    const res = await request(app)
+      .post('/a2a/jsonrpc')
+      .set('Authorization', 'Bearer valid-jwt')
+      .set('A2A-Version', '1.0')
+      .send(sendMessageRequest());
+    expect(res.status).toBe(200);
+    expect(res.body.error?.code).toBe(UNAUTHENTICATED_JSONRPC_CODE);
+    expect(res.body.result).toBeUndefined();
   });
 
   it('injects KeycardUser from the branded request and getKeycardAuth returns the AccessToken', async () => {
