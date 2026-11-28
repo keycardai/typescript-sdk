@@ -9,8 +9,8 @@ import { JsonRpcTransportError } from "@a2a-js/sdk/errors";
 import { KEYCARD_ACCESS_TOKEN } from "@keycardai/express";
 
 /**
- * JSON-RPC error code used when `keycardUserBuilder` rejects a request in
- * standalone mode. A2A 1.0 defines no authentication error of its own
+ * JSON-RPC error code used when `keycardUserBuilder` rejects a request.
+ * A2A 1.0 defines no authentication error of its own
  * (authentication failures are expected at the HTTP layer as 401); this is
  * the JSON-RPC 2.0 reserved server-error code, outside the A2A range
  * `-32001..-32009`.
@@ -34,26 +34,24 @@ function unauthenticated(message: string): JsonRpcTransportError {
  */
 export class KeycardUser implements User {
   readonly accessToken: AccessToken;
+  readonly userName: string;
 
   constructor(accessToken: AccessToken) {
-    this.accessToken = accessToken;
-  }
-
-  get isAuthenticated(): boolean {
-    return true;
-  }
-
-  get userName(): string {
-    const { issuer, sub, clientId } = this.accessToken;
+    const { issuer, sub, clientId } = accessToken;
     if (typeof issuer !== "string" || !issuer) {
-      throw new Error("Verified A2A access token must have an issuer");
+      throw unauthenticated("A2A access token must have an issuer");
     }
     const ownerId = sub || clientId;
     const loneSurrogate = /[\uD800-\uDFFF]/u;
     if (loneSurrogate.test(issuer) || loneSurrogate.test(ownerId)) {
-      throw new Error("A2A task owner claims must contain valid Unicode");
+      throw unauthenticated("A2A task owner claims must contain valid Unicode");
     }
-    return JSON.stringify([sub ? "sub" : "client_id", issuer, ownerId]);
+    this.accessToken = accessToken;
+    this.userName = JSON.stringify([sub ? "sub" : "client_id", issuer, ownerId]);
+  }
+
+  get isAuthenticated(): boolean {
+    return true;
   }
 }
 
@@ -161,4 +159,3 @@ export function getKeycardAuth(requestContext: RequestContext): AccessToken | nu
   }
   return null;
 }
-

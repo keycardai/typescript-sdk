@@ -468,6 +468,18 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
     expect(res.headers['www-authenticate']).toContain('error="invalid_token"');
   });
 
+  it.each([undefined, ''])('rejects a branded token with issuer %p before dispatch', async (issuer) => {
+    const app = makeKeycardApp({ ...VALID_TOKEN, issuer });
+    const res = await request(app)
+      .post('/a2a/jsonrpc')
+      .set('Authorization', 'Bearer valid-jwt')
+      .set('A2A-Version', '1.0')
+      .send(sendMessageRequest());
+    expect(res.status).toBe(200);
+    expect(res.body.error?.code).toBe(UNAUTHENTICATED_JSONRPC_CODE);
+    expect(res.body.result).toBeUndefined();
+  });
+
   it('injects KeycardUser from the branded request and getKeycardAuth returns the AccessToken', async () => {
     let capturedAuth: AccessToken | null = null;
     const capturingExecutor: AgentExecutor = {
