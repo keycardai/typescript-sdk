@@ -34,8 +34,11 @@ const CONFIG = {
   description: 'A test agent',
 };
 
+const ISSUER = 'https://zone-a.example/';
+
 const VALID_TOKEN: AccessToken = {
   token: 'valid-jwt',
+  issuer: ISSUER,
   clientId: 'svc-x',
   scopes: ['read'],
 };
@@ -266,9 +269,14 @@ describe('jsonRpcHandler with KeycardUser (A2A 1.0 dispatch)', () => {
 });
 
 describe('KeycardUser identity', () => {
-  it('row 20: uses the verified subject instead of the shared client ID', () => {
+  it('row 20: uses the verified issuer and subject and preserves the trailing slash', () => {
     const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'shared-client', sub: 'user-a' });
-    expect(user.userName).toBe('user-a');
+    expect(user.userName).toBe('["sub","https://zone-a.example/","user-a"]');
+  });
+
+  it('row 20: preserves Unicode and JSON escapes in the verified subject', () => {
+    const user = new KeycardUser({ ...VALID_TOKEN, sub: 'é"\\\n🚀' });
+    expect(user.userName).toBe('["sub","https://zone-a.example/","é\\"\\\\\\n🚀"]');
   });
 
   it.each([
@@ -276,15 +284,16 @@ describe('KeycardUser identity', () => {
     ['nested', { sub: 'agent-b', act: { sub: 'agent-a' } }],
   ] as const)('row 21: a %s actor claim does not change ownership', (_kind, act) => {
     const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'agent-a-client', sub: 'user-a', act });
-    expect(user.userName).toBe('user-a');
+    expect(user.userName).toBe('["sub","https://zone-a.example/","user-a"]');
   });
 
   it.each([
-    ['subject equals client ID', { sub: VALID_TOKEN.clientId }],
-    ['absent subject', {}],
-    ['empty subject', { sub: '' }],
-  ] as const)('row 22: uses the client ID for a client credentials token with %s', (_kind, claims) => {
-    expect(new KeycardUser({ ...VALID_TOKEN, ...claims }).userName).toBe(VALID_TOKEN.clientId);
+    ['subject equals client ID', { sub: 'agent-a-client' }, '["sub","https://zone-a.example/","agent-a-client"]'],
+    ['absent subject', {}, '["client_id","https://zone-a.example/","agent-a-client"]'],
+    ['empty subject', { sub: '' }, '["client_id","https://zone-a.example/","agent-a-client"]'],
+  ] as const)('row 22: distinguishes owner kinds with %s', (_kind, claims, expected) => {
+    const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'agent-a-client', ...claims });
+    expect(user.userName).toBe(expected);
   });
 });
 
@@ -325,14 +334,22 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
     return app;
   }
 
-  it('row 23: only the task owner can read history when two users share an OAuth client', async () => {
+  it.each([
+    ['23: users on one issuer sharing an OAuth client', ISSUER, 'user-b', '["sub","https://zone-a.example/","user-b"]'],
+    ['24: users with the same subject across issuers', 'https://zone-b.example/', 'user-a', '["sub","https://zone-b.example/","user-a"]'],
+  ] as const)('row %s can only read their own task history', async (_row, secondIssuer, secondSubject, secondOwner) => {
     const verifier = makeVerifier(null);
     jest.mocked(verifier.verifyToken).mockImplementation(async (token) => {
       if (token !== 'user-a' && token !== 'user-b') return null;
-      return { ...VALID_TOKEN, token, clientId: 'shared-client', sub: token };
+      const identity = token === 'user-a'
+        ? { issuer: ISSUER, sub: 'user-a' }
+        : { issuer: secondIssuer, sub: secondSubject };
+      return { ...VALID_TOKEN, token, clientId: 'shared-client', ...identity };
     });
+    const owners: string[] = [];
     const executor: AgentExecutor = {
       async execute(context, eventBus) {
+        owners.push(context.context?.user?.userName ?? '');
         eventBus.publish({
           kind: 'task',
           data: {
@@ -365,6 +382,12 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
     expect(created.body.error).toBeUndefined();
     const taskId = created.body.result.task.id;
     expect(taskId).toBeTruthy();
+    const second = await call('user-b').send(sendMessageRequest('second owner history', 'req-2'));
+    expect(second.body.error).toBeUndefined();
+    const secondTaskId = second.body.result.task.id;
+    expect(secondTaskId).toBeTruthy();
+    expect(secondTaskId).not.toBe(taskId);
+    expect(owners).toEqual(['["sub","https://zone-a.example/","user-a"]', secondOwner]);
 
     const getTask = { jsonrpc: '2.0', id: 'get-1', method: 'GetTask', params: { id: taskId, historyLength: 1 } };
     const other = await call('user-b').send(getTask);
@@ -375,6 +398,16 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
     expect(owner.body.error).toBeUndefined();
     expect(owner.body.result.id).toBe(taskId);
     expect(owner.body.result.history[0].parts).toEqual([{ text: 'owner history' }]);
+
+    const getSecondTask = { ...getTask, params: { ...getTask.params, id: secondTaskId } };
+    const denied = await call('user-a').send(getSecondTask);
+    expect(denied.body.error?.code).toBe(-32001);
+    expect(denied.body.result).toBeUndefined();
+
+    const secondTask = await call('user-b').send(getSecondTask);
+    expect(secondTask.body.error).toBeUndefined();
+    expect(secondTask.body.result.id).toBe(secondTaskId);
+    expect(secondTask.body.result.history[0].parts).toEqual([{ text: 'second owner history' }]);
   });
 
   it('returns 401 with a WWW-Authenticate challenge when Authorization header is missing', async () => {

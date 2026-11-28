@@ -44,7 +44,16 @@ export class KeycardUser implements User {
   }
 
   get userName(): string {
-    return this.accessToken.sub || this.accessToken.clientId;
+    const { issuer, sub, clientId } = this.accessToken;
+    if (typeof issuer !== "string" || !issuer) {
+      throw new Error("Verified A2A access token must have an issuer");
+    }
+    const ownerId = sub || clientId;
+    const loneSurrogate = /[\uD800-\uDFFF]/u;
+    if (loneSurrogate.test(issuer) || loneSurrogate.test(ownerId)) {
+      throw new Error("A2A task owner claims must contain valid Unicode");
+    }
+    return JSON.stringify([sub ? "sub" : "client_id", issuer, ownerId]);
   }
 }
 
