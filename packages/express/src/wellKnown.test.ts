@@ -154,6 +154,19 @@ describe('keycardMetadataRouter', () => {
     await request(app).get(path).set('Host', 'a.example.com:8443').expect(404);
   });
 
+  it('matches a Host port with leading zeros, including a long run of them', async () => {
+    const app = express();
+    const a = 'https://a.example.com/mcp';
+    const b = 'http://b.example.com/mcp';
+    app.use(keycardMetadataRouter({ issuer: 'https://keycard.cloud', resourceIdentifiersByZone: { a, b } }));
+    const path = '/.well-known/oauth-protected-resource/mcp';
+    await request(app).get(path).set('Host', 'A.example.com:0443')
+      .expect(200).expect({ resource: a, authorization_servers: ['https://a.keycard.cloud'] });
+    await request(app).get(path).set('Host', `b.example.com:${'0'.repeat(12000)}80`)
+      .expect(200).expect({ resource: b, authorization_servers: ['https://b.keycard.cloud'] });
+    await request(app).get(path).set('Host', `b.example.com:${'0'.repeat(12000)}x`).expect(404);
+  });
+
   it.each([
     { authority: 'a.example.com:8443', scheme: 'https', defaultResource: 'a' as const },
     { authority: 'a.example.com:443', scheme: 'http', defaultResource: 'b' as const },
