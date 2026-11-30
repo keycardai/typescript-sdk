@@ -68,6 +68,27 @@ const response = await client.exchangeToken({
 console.log(response.accessToken);
 ```
 
+### Credential Placement
+
+Use `applyCredential` when a token response must be sent to a resource as
+Bearer, Basic, a Keycard API key, or a Keycard password. It returns a
+server-side Fetch function bound to the resource origin:
+
+```typescript
+import { applyCredential } from "@keycardai/oauth/credentialPlacement";
+
+const resourceUrl = "https://api.example.com/resource";
+const token = await client.exchangeToken({ subjectToken: userBearerToken, resource: resourceUrl });
+const resourceFetch = applyCredential(token, fetch, resourceUrl);
+const response = await resourceFetch(resourceUrl);
+```
+
+The wrapper places credentials only on the supplied HTTPS origin (or
+loopback HTTP origin) and refuses cross-origin redirects by default. It
+requires a Fetch implementation that honors manual redirects and exposes
+redirect locations, such as Node.js Fetch. To validate and inspect the
+placement without sending a request, use `placeCredential(token)`.
+
 ### Impersonation (substitute-user token exchange)
 
 ```typescript
