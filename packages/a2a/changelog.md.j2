@@ -1,4 +1,8 @@
-{% set reference_tokens = ("refs", "ref", "closes", "fixes", "resolves", "see", "issue") %}
+{% set reference_tokens = ("ref", "refs", "references", "see", "issue",
+    "close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved") %}
+{% macro is_trailer_token(token) -%}
+{{ "yes" if token.replace("-", "").isalnum() and ("-" in token or token.lower() in reference_tokens) else "" }}
+{%- endmacro %}
 {% set commit_types = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test") %}
 {% for entry in tree %}
 
@@ -16,8 +20,8 @@
 {% set kind, opening, scope = token.partition("(") %}
 {% set footer = colon and kind in ("BREAKING CHANGE", "BREAKING-CHANGE") and (not opening or scope.endswith(")")) %}
 {% set ref_token, hash, reference = line.partition(" #") %}
-{% set trailer = token if colon and not value.startswith("//") else ref_token if hash and reference else "" %}
-{% set is_trailer = trailer.replace("-", "").isalnum() and ("-" in trailer or trailer.lower() in reference_tokens) %}
+{% set is_trailer = (colon and value.startswith(" ") and is_trailer_token(token))
+    or (hash and reference[:1].isdigit() and is_trailer_token(ref_token)) %}
 {% set header, header_colon, _ = line[2:].partition(":") %}
 {% set commit_type, scope_open, commit_scope = header.rstrip("!").partition("(") %}
 {% set squash_bullet = line[:2] in ("* ", "- ") and header_colon and commit_type in commit_types
