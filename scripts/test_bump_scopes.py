@@ -125,6 +125,7 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 f"{fix}\n\n"
                 "fix(mcp): squash body paragraph\n\n"
                 "Refs #43\n"
+                "Refs SDK-173\n"
                 "BREAKING CHANGE(mcp):   use the new default.\n"
                 "* fix: squash body bullet\n"
                 "---------\n"
@@ -154,10 +155,15 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "BREAKING CHANGE: update the grant.\n"
                 "Refs #13\n"
                 "Do not include text after the plain reference.\n"
+                "BREAKING CHANGE: update the SDK integration.\n"
+                "Refs SDK-173\n"
+                "Do not include text after the Jira reference.\n"
                 "BREAKING CHANGE: update the config.\n"
                 "Content-Type: application/json\n"
                 "Reviewed-by:no separating space\n"
                 "Review--Group-by: not a trailer\n"
+                "Refs: migration examples remain part of the note.\n"
+                "Refs #tag remains part of the note.\n"
                 "Closes #14 remains part of the note.",
                 f"{regular}\n\nBREAKING CHANGE: ignore unscoped footer.",
                 f"{body_breaking}\n\nfix(mcp)!: only a body marker",
@@ -192,10 +198,14 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "",
                 "  update the grant.",
                 "",
+                "  update the SDK integration.",
+                "",
                 "  update the config.",
                 "  Content-Type: application/json",
                 "  Reviewed-by:no separating space",
                 "  Review--Group-by: not a trailer",
+                "  Refs: migration examples remain part of the note.",
+                "  Refs #tag remains part of the note.",
                 "  Closes #14 remains part of the note.",
                 f"- {fix}",
                 "",
