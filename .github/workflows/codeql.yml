@@ -1,0 +1,41 @@
+name: CodeQL
+
+# Advanced setup in place of default setup, which cannot ignore paths. The
+# exclusions live in .github/codeql/codeql-config.yml. The category matches
+# default setup's (`/language:<lang>`), so alerts in excluded paths close on
+# the first run on main.
+
+on:
+  push:
+    branches: [main, release/mcp-v1]
+  pull_request:
+    branches: [main, release/mcp-v1]
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
