@@ -76,6 +76,9 @@ class ScopedBumpHarness(unittest.TestCase):
             r'(?m)^version = ".*"$', f'version = "{version}"', source_config
         )
         (workdir / ".cz.toml").write_text(pinned_config)
+        template = config.get("template")
+        if template:
+            shutil.copyfile(REPO_ROOT / package_dir / template, workdir / template)
         (workdir / "package.json").write_text(
             json.dumps({"name": package_dir, "version": version}) + "\n"
         )

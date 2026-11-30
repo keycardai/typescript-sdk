@@ -1,5 +1,6 @@
 [tool.commitizen]
 name = "cz_customize"
+template = "changelog.md.j2"
 version = "2.0.1"
 version_files = ["package.json:version"]
 tag_format = "${version}-keycardai-sdk"
@@ -12,6 +13,7 @@ bump_message = "bump: keycardai-sdk $current_version → $new_version"
 major_version_zero = false
 
 [tool.commitizen.customize]
+commit_parser = '\A(?:(?:[A-Za-z0-9-]+:[ \t][^\r\n]*\r?\n)*BREAKING[- ]CHANGE(?:\(sdk\))?:[ \t]*(?P<footer>[^\r\n]+(?:\r?\n(?![ \t]*(?:[A-Za-z0-9-]+:|BREAKING[- ]CHANGE))[^\r\n]+)*)|(?:(?=[a-z]+(?:\([^()\r\n]+\))?(?P<breaking>!):))?(?P<message>[^\r\n]+))'
 changelog_pattern = "^(feat|fix|refactor|perf|test|build|ci|revert)\\(sdk\\)(!)?:"
 # Increment detection is scope-local: commits for other packages match
 # nothing here, so they cannot move this package's version.

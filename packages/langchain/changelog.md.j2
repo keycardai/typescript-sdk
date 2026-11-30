@@ -1,0 +1,36 @@
+{% for entry in tree %}
+
+## {{ entry.version }}{% if entry.date %} ({{ entry.date }}){% endif %}
+
+{% set subjects = {} %}
+{% set footers = {} %}
+{% for change in entry.changes.values() | sum(start=[]) %}
+{% if change.footer %}
+{% set _ = footers.setdefault(change.sha1, []).append(change.footer) %}
+{% elif change.sha1 not in subjects %}
+{# Commitizen parses the real subject before any squash body paragraphs. #}
+{% set _ = subjects.update({change.sha1: change}) %}
+{% endif %}
+{% endfor %}
+{% for sha, change in subjects.items() if not (change.breaking or sha in footers) %}
+- {{ change.message }}
+{% endfor %}
+{% set breaking = subjects.items() | selectattr("1.breaking") | list %}
+{% if breaking or footers %}
+
+{# Release detection stops at any line starting with ## in an Unreleased preview. #}
+{% if entry.version == "Unreleased" %}
+**BREAKING CHANGE**
+{% else %}
+### BREAKING CHANGE
+{% endif %}
+
+{% for sha, change in subjects.items() if change.breaking or sha in footers %}
+- {{ change.message }}
+{% for footer in footers.get(sha, []) %}
+
+{{ footer | indent(2, true) }}
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% endfor %}
