@@ -54,10 +54,10 @@ class ScopedBumpHarness(unittest.TestCase):
         )
         return result.stdout
 
-    def dry_run_version(
+    def create_fixture(
         self, package_dir: str, commits: list[str], base_version: str = "1.2.0"
-    ) -> str:
-        """Return the version ``cz bump --dry-run`` derives for ``commits``.
+    ) -> Path:
+        """Create a tagged repository with the package's real release config.
 
         The synthetic repo is pinned to ``base_version`` (the copied config's
         version line is rewritten), tagged with the package's real
@@ -95,6 +95,12 @@ class ScopedBumpHarness(unittest.TestCase):
                 ["git", "commit", "--allow-empty", "-m", message],
             )
 
+        return workdir
+
+    def dry_run_version(
+        self, package_dir: str, commits: list[str], base_version: str = "1.2.0"
+    ) -> str:
+        workdir = self.create_fixture(package_dir, commits, base_version)
         stdout = self.run_in(workdir, ["cz", "bump", "--dry-run", "--yes"])
         match = re.search(r"(\d+\.\d+\.\d+)\s*(?:→|->)\s*(\d+\.\d+\.\d+)", stdout)
         self.assertIsNotNone(match, f"could not parse cz output: {stdout}")
@@ -105,6 +111,45 @@ class ScopedBumpHarness(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as raised:
             self.dry_run_version(package_dir, commits)
         self.assertIn("NO_COMMITS_TO_BUMP", raised.exception.stderr)
+
+
+class ChangelogSubjectTests(ScopedBumpHarness):
+    def test_squash_bodies_do_not_become_changelog_entries(self) -> None:
+        fix = "fix(mcp): change the default (#43)"
+        breaking = "feat(mcp)!: remove the old client (#44)"
+        regular = "fix(mcp): restore compatibility (#45)"
+        workdir = self.create_fixture(
+            "packages/mcp",
+            [
+                f"{fix}\n\n"
+                "* fix(mcp): squash body bullet\n\n"
+                "fix(mcp): squash body paragraph\n\n"
+                "---------\n\n"
+                "Refs: #43\n"
+                "BREAKING CHANGE(mcp): the old default is gone\n"
+                "Set it explicitly when upgrading.\n"
+                "Co-authored-by: Test <test@example.com>",
+                breaking,
+                regular,
+            ],
+        )
+        output = self.run_in(workdir, ["cz", "changelog", "--dry-run"])
+        first_release = output.split("\n## ", 1)[0].rstrip()
+        self.assertEqual(
+            first_release.splitlines(),
+            [
+                "## Unreleased",
+                f"- {regular}",
+                "",
+                "**BREAKING CHANGE**",
+                "",
+                f"- {breaking}",
+                f"- {fix}",
+                "",
+                "  the old default is gone",
+                "  Set it explicitly when upgrading.",
+            ],
+        )
 
 
 class ForeignBreakingCommitTests(ScopedBumpHarness):
