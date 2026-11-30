@@ -29,12 +29,11 @@
 {% set by_trailer = colon and value.startswith(" ") and by_token != token
     and by_token.isascii() and by_token.replace("-", "").isalpha()
     and not by_token.startswith("-") and not by_token.endswith("-") and "--" not in by_token %}
-{% set reference = line[4:].removeprefix(":") %}
-{% set target = reference.lstrip(" ") %}
+{% set target = line[5:].lstrip(" ") %}
 {% set project, dash, number = target.partition("-") %}
-{% set refs_trailer = line.startswith("Refs") and reference.startswith(" ")
+{% set refs_trailer = line.startswith("Refs: ") or (line.startswith("Refs ")
     and ((target.startswith("#") and target[1:2].isdecimal())
-        or (dash and project.isascii() and project.isalpha() and project.isupper() and number[:1].isdecimal())) %}
+        or (dash and project.isascii() and project.isalpha() and project.isupper() and number[:1].isdecimal()))) %}
 {% set kind, opening, scoped = line.partition("(") %}
 {% set scope, closing, rest = scoped.partition(")") %}
 {% if opening and kind in ("BREAKING CHANGE", "BREAKING-CHANGE") and closing and (rest.startswith(":") or rest.startswith("!:")) %}

@@ -158,11 +158,17 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "BREAKING CHANGE: update the SDK integration.\n"
                 "Refs SDK-173\n"
                 "Do not include text after the Jira reference.\n"
+                "BREAKING CHANGE: update the resource metadata.\n"
+                "Refs: owner/repo#12\n"
+                "Do not include text after the repository reference.\n"
+                "BREAKING CHANGE: update discovery.\n"
+                "Refs: https://github.com/o/r/issues/1\n"
+                "Do not include text after the URL reference.\n"
                 "BREAKING CHANGE: update the config.\n"
                 "Content-Type: application/json\n"
                 "Reviewed-by:no separating space\n"
                 "Review--Group-by: not a trailer\n"
-                "Refs: migration examples remain part of the note.\n"
+                "Refs migration examples remain part of the note.\n"
                 "Refs #tag remains part of the note.\n"
                 "Closes #14 remains part of the note.",
                 f"{regular}\n\nBREAKING CHANGE: ignore unscoped footer.",
@@ -200,11 +206,15 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "",
                 "  update the SDK integration.",
                 "",
+                "  update the resource metadata.",
+                "",
+                "  update discovery.",
+                "",
                 "  update the config.",
                 "  Content-Type: application/json",
                 "  Reviewed-by:no separating space",
                 "  Review--Group-by: not a trailer",
-                "  Refs: migration examples remain part of the note.",
+                "  Refs migration examples remain part of the note.",
                 "  Refs #tag remains part of the note.",
                 "  Closes #14 remains part of the note.",
                 f"- {fix}",
