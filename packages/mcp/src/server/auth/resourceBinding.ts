@@ -142,6 +142,26 @@ export function requestTarget(url: string): string {
   return !target || target.startsWith("?") ? "/" + target : target;
 }
 
+/**
+ * Lowercases a Host header and drops leading zeros from its port
+ * (`A.example:0443` → `a.example:443`), so it compares equal to `URL.host`.
+ * Scans by hand: the regex this replaces, `/:0+(\d+)$/`, backtracks
+ * quadratically on a long run of zeros in an attacker-supplied header.
+ */
+export function canonicalHost(host: string | undefined): string | undefined {
+  if (host === undefined) return undefined;
+  const lower = host.toLowerCase();
+  const colon = lower.lastIndexOf(":");
+  if (colon < 0 || lower.length - colon < 3 || lower[colon + 1] !== "0") return lower;
+  let start = colon + 1;
+  for (let i = start; i < lower.length; i++) {
+    const c = lower.charCodeAt(i);
+    if (c < 48 || c > 57) return lower;
+  }
+  while (start < lower.length - 1 && lower[start] === "0") start++;
+  return lower.slice(0, colon + 1) + lower.slice(start);
+}
+
 export function bearerChallenge(metadataUrl?: string, error?: string, description?: string): string {
   const params = error ? [`error="${error}"`, `error_description="${description}"`] : [];
   if (metadataUrl) params.push(`resource_metadata="${metadataUrl}"`);
