@@ -1,29 +1,6 @@
-{% for entry in tree %}
-
-## {{ entry.version }}{% if entry.date %} ({{ entry.date }}){% endif %}
-
-{% set subjects = {} %}
-{% for change in entry.changes.values() | sum(start=[]) %}
-{# The full commit is matched before Commitizen matches each body block. #}
-{% set _ = subjects.setdefault(change.sha1, change) %}
-{% endfor %}
-{% for change in subjects.values() if not change.breaking %}
-- {{ change.message }}
-{% endfor %}
-{% set breaking = subjects.values() | selectattr("breaking") | list %}
-{% if breaking %}
-
-{# Release detection stops at any line starting with ## in an Unreleased preview. #}
-{% if entry.version == "Unreleased" %}
-**BREAKING CHANGE**
-{% else %}
-### BREAKING CHANGE
-{% endif %}
-
-{% for change in breaking %}
-- {{ change.message }}
+{% macro footer_notes(body) %}
 {% set note = namespace(active=false) %}
-{% for line in (change.body or "").splitlines() %}
+{% for line in (body or "").splitlines() %}
 {% set token, colon, value = line.partition(":") %}
 {% set by_token = token.removesuffix("-by") %}
 {% set by_trailer = colon and value.startswith(" ") and by_token != token
@@ -51,6 +28,33 @@
   {{ line }}
 {% endif %}
 {% endfor %}
+{% endmacro %}
+{% for entry in tree %}
+
+## {{ entry.version }}{% if entry.date %} ({{ entry.date }}){% endif %}
+
+{% set subjects = {} %}
+{% for change in entry.changes.values() | sum(start=[]) %}
+{# The full commit is matched before Commitizen matches each body block. #}
+{% set _ = subjects.setdefault(change.sha1, change) %}
+{% endfor %}
+{% for change in subjects.values() if not change.breaking %}
+- {{ change.message }}
+{{ footer_notes(change.body) -}}
+{% endfor %}
+{% set breaking = subjects.values() | selectattr("breaking") | list %}
+{% if breaking %}
+
+{# Release detection stops at any line starting with ## in an Unreleased preview. #}
+{% if entry.version == "Unreleased" %}
+**BREAKING CHANGE**
+{% else %}
+### BREAKING CHANGE
+{% endif %}
+
+{% for change in breaking %}
+- {{ change.message }}
+{{ footer_notes(change.body) -}}
 {% endfor %}
 {% endif %}
 {% endfor %}

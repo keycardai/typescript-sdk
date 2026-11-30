@@ -114,6 +114,30 @@ class ScopedBumpHarness(unittest.TestCase):
 
 
 class ChangelogSubjectTests(ScopedBumpHarness):
+    def test_unscoped_footer_stays_with_regular_oauth_fix(self) -> None:
+        subject = "fix(oauth): restore compatibility (#45)"
+        workdir = self.create_fixture(
+            "packages/oauth",
+            [
+                f"{subject}\n\nBREAKING CHANGE: switch to the new client.\n"
+                "Update the application configuration.\n"
+                "* fix: suppress the squash bullet",
+            ],
+        )
+        output = self.run_in(workdir, ["cz", "changelog", "--dry-run"])
+        self.assertEqual(
+            output.split("\n## ", 1)[0].rstrip().splitlines(),
+            [
+                "## Unreleased",
+                f"- {subject}",
+                "",
+                "  switch to the new client.",
+                "  Update the application configuration.",
+            ],
+        )
+        bump = self.run_in(workdir, ["cz", "bump", "--dry-run", "--yes"])
+        self.assertIn("tag to create: 1.2.1-keycardai-oauth", bump)
+
     def test_squash_bodies_do_not_become_changelog_entries(self) -> None:
         fix = "fix(mcp): change the default (#43)"
         breaking = "feat(mcp)!: remove the old client (#44)"
@@ -182,6 +206,8 @@ class ChangelogSubjectTests(ScopedBumpHarness):
             [
                 "## Unreleased",
                 f"- {regular}",
+                "",
+                "  ignore unscoped footer.",
                 "",
                 "**BREAKING CHANGE**",
                 "",
