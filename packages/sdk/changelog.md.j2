@@ -1,3 +1,5 @@
+{% set reference_tokens = ("refs", "ref", "closes", "fixes", "resolves", "see", "issue") %}
+{% set commit_types = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test") %}
 {% for entry in tree %}
 
 ## {{ entry.version }}{% if entry.date %} ({{ entry.date }}){% endif %}
@@ -14,14 +16,19 @@
 {% set kind, opening, scope = token.partition("(") %}
 {% set footer = colon and kind in ("BREAKING CHANGE", "BREAKING-CHANGE") and (not opening or scope.endswith(")")) %}
 {% set ref_token, hash, reference = line.partition(" #") %}
+{% set trailer = token if colon and not value.startswith("//") else ref_token if hash and reference else "" %}
+{% set is_trailer = trailer.replace("-", "").isalnum() and ("-" in trailer or trailer.lower() in reference_tokens) %}
+{% set header, header_colon, _ = line[2:].partition(":") %}
+{% set commit_type, scope_open, commit_scope = header.rstrip("!").partition("(") %}
+{% set squash_bullet = line[:2] in ("* ", "- ") and header_colon and commit_type in commit_types
+    and (not scope_open or commit_scope.endswith(")")) %}
 {% if footer %}
 {% set active.note = none %}
 {% if not scoped_breaking or not opening or scope[:-1] == subjects[change.sha1].scope %}
 {% set active.note = [value | trim] %}
 {% set _ = footers.setdefault(change.sha1, []).append(active.note) %}
 {% endif %}
-{% elif (colon and value[:1] in (" ", "\t") and "-" in token and token.replace("-", "").isalnum())
-     or (hash and reference and ref_token.replace("-", "").isalnum()) %}
+{% elif is_trailer or squash_bullet or line.strip() == "---------" %}
 {% set active.note = none %}
 {% elif active.note is not none %}
 {% set _ = active.note.append(line) %}
