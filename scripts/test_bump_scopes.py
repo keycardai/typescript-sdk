@@ -141,7 +141,24 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "Do not include text outside a footer paragraph.\n"
                 "BREAKING CHANGE: update the adapter.\n"
                 "-----\n"
-                "Do not include text after the separator.",
+                "Do not include text after the separator.\n"
+                "BREAKING CHANGE: update the authorization flow.\n"
+                "Co-authored-by: Test <test@example.com>\n"
+                "Do not include text after the co-author.\n"
+                "BREAKING CHANGE: update the callback.\n"
+                "Signed-off-by: Test <test@example.com>\n"
+                "Do not include text after the sign-off.\n"
+                "BREAKING CHANGE: update the token endpoint.\n"
+                "Refs: #12\n"
+                "Do not include text after the colon reference.\n"
+                "BREAKING CHANGE: update the grant.\n"
+                "Refs #13\n"
+                "Do not include text after the plain reference.\n"
+                "BREAKING CHANGE: update the config.\n"
+                "Content-Type: application/json\n"
+                "Reviewed-by:no separating space\n"
+                "Review--Group-by: not a trailer\n"
+                "Closes #14 remains part of the note.",
                 f"{regular}\n\nBREAKING CHANGE: ignore unscoped footer.",
                 f"{body_breaking}\n\nfix(mcp)!: only a body marker",
             ],
@@ -166,6 +183,20 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "  credentials, code exchange, refresh and impersonation.",
                 "",
                 "  update the adapter.",
+                "",
+                "  update the authorization flow.",
+                "",
+                "  update the callback.",
+                "",
+                "  update the token endpoint.",
+                "",
+                "  update the grant.",
+                "",
+                "  update the config.",
+                "  Content-Type: application/json",
+                "  Reviewed-by:no separating space",
+                "  Review--Group-by: not a trailer",
+                "  Closes #14 remains part of the note.",
                 f"- {fix}",
                 "",
                 "  use the new default.",

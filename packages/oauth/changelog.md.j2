@@ -25,6 +25,10 @@
 {% set note = namespace(active=false) %}
 {% for line in (change.body or "").splitlines() %}
 {% set token, colon, value = line.partition(":") %}
+{% set by_token = token.removesuffix("-by") %}
+{% set by_trailer = colon and value.startswith(" ") and by_token != token
+    and by_token.isascii() and by_token.replace("-", "").isalpha()
+    and not by_token.startswith("-") and not by_token.endswith("-") and "--" not in by_token %}
 {% set kind, opening, scoped = line.partition("(") %}
 {% set scope, closing, rest = scoped.partition(")") %}
 {% if opening and kind in ("BREAKING CHANGE", "BREAKING-CHANGE") and closing and (rest.startswith(":") or rest.startswith("!:")) %}
@@ -36,7 +40,7 @@
 {% if value | trim %}
   {{ value | trim }}
 {% endif %}
-{% elif not line.strip() or line.startswith("* ") or not line.strip("-") %}
+{% elif not line.strip() or line.startswith(("* ", "Refs: ", "Refs #")) or not line.strip("-") or by_trailer %}
 {% set note.active = false %}
 {% elif note.active %}
   {{ line }}
