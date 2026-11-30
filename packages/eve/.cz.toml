@@ -1,6 +1,7 @@
 [tool.commitizen]
 name = "cz_customize"
 template = "changelog.md.j2"
+extras = { scoped_breaking = true }
 version = "0.10.1"
 version_files = ["package.json:version"]
 tag_format = "${version}-keycardai-eve"
@@ -11,7 +12,7 @@ bump_message = "bump: keycardai-eve $current_version \u2192 $new_version"
 major_version_zero = true
 
 [tool.commitizen.customize]
-commit_parser = '\A(?:(?:[A-Za-z0-9-]+:[ \t][^\r\n]*\r?\n)*BREAKING[- ]CHANGE(?:\(eve\))?:[ \t]*(?P<footer>[^\r\n]+(?:\r?\n(?![ \t]*(?:[A-Za-z0-9-]+:|BREAKING[- ]CHANGE))[^\r\n]+)*)|(?:(?=[a-z]+(?:\([^()\r\n]+\))?(?P<breaking>!):))?(?P<message>[^\r\n]+))'
+commit_parser = '\A(?:(?=[a-z]+(?:\((?P<scope>[^()\r\n]+)\))?(?P<breaking>!)?:))?(?P<message>[^\r\n]+)(?:\r?\n\r?\n(?P<body>[\s\S]+))?'
 changelog_pattern = "^(feat|fix|refactor|perf|test|build|ci|revert)\\(eve\\)(!)?:"
 # Increment detection is scope-local: commits for other packages match
 # nothing here, so they cannot move this package's version.

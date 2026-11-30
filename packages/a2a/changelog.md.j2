@@ -5,11 +5,28 @@
 {% set subjects = {} %}
 {% set footers = {} %}
 {% for change in entry.changes.values() | sum(start=[]) %}
-{% if change.footer %}
-{% set _ = footers.setdefault(change.sha1, []).append(change.footer) %}
-{% elif change.sha1 not in subjects %}
-{# Commitizen parses the real subject before any squash body paragraphs. #}
+{% if change.sha1 not in subjects %}
+{# The first match is the complete commit message, before the separate body block matches. #}
 {% set _ = subjects.update({change.sha1: change}) %}
+{% set active = namespace(note=none) %}
+{% for line in (change.body or "").splitlines() %}
+{% set token, colon, value = line.partition(":") %}
+{% set kind, opening, scope = token.partition("(") %}
+{% set footer = colon and kind in ("BREAKING CHANGE", "BREAKING-CHANGE") and (not opening or scope.endswith(")")) %}
+{% set ref_token, hash, reference = line.partition(" #") %}
+{% if footer %}
+{% set active.note = none %}
+{% if not scoped_breaking or not opening or scope[:-1] == subjects[change.sha1].scope %}
+{% set active.note = [value | trim] %}
+{% set _ = footers.setdefault(change.sha1, []).append(active.note) %}
+{% endif %}
+{% elif (colon and value[:1] in (" ", "\t") and "-" in token and token.replace("-", "").isalnum())
+     or (hash and reference and ref_token.replace("-", "").isalnum()) %}
+{% set active.note = none %}
+{% elif active.note is not none %}
+{% set _ = active.note.append(line) %}
+{% endif %}
+{% endfor %}
 {% endif %}
 {% endfor %}
 {% for sha, change in subjects.items() if not (change.breaking or sha in footers) %}
@@ -29,7 +46,7 @@
 - {{ change.message }}
 {% for footer in footers.get(sha, []) %}
 
-{{ footer | indent(2, true) }}
+{{ footer | join("\n") | trim | indent(2, true) }}
 {% endfor %}
 {% endfor %}
 {% endif %}
