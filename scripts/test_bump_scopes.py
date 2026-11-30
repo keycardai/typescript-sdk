@@ -132,9 +132,9 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "port: 8080\n\n"
                 "This continuation must not render.\n"
                 "BREAKING-CHANGE(mcp): regenerate fixtures.\n"
-                "BREAKING CHANGE(other): ignore foreign footer.\n"
+                "BREAKING CHANGE(other): migrate the shared integration.\n"
                 "Co-authored-by: Test <test@example.com>",
-                breaking,
+                f"{breaking}\n\nBREAKING CHANGE: migrate the old client.",
                 f"{regular}\n\nBREAKING CHANGE: ignore unscoped footer.",
                 f"{body_breaking}\n\nfix(mcp)!: only a body marker",
             ],
@@ -151,11 +151,15 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "",
                 f"- {body_breaking}",
                 f"- {breaking}",
+                "",
+                "  migrate the old client.",
                 f"- {fix}",
                 "",
                 "  use the new default.",
                 "",
                 "  regenerate fixtures.",
+                "",
+                "  migrate the shared integration.",
             ],
         )
 
