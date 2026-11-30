@@ -133,6 +133,7 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "auth-proxy:8443\n"
                 "Content-Type:application/json\n"
                 "Cache-Control:no-store\n"
+                "Issue: human-readable migration details\n"
                 "Set it explicitly when upgrading.\n\n"
                 "The second paragraph also matters.\n"
                 "BREAKING CHANGE(mcp): use the new default.\n"
@@ -142,6 +143,9 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "BREAKING-CHANGE: update clients as well.\n"
                 "Refs: AGE-58\n"
                 "Not part of the reference trailer note.\n"
+                "BREAKING CHANGE: migrate the provider credential.\n"
+                "Refs SDK-173\n"
+                "Not part of the unpunctuated Jira reference.\n"
                 "BREAKING CHANGE: regenerate fixtures.\n"
                 "Refs: #41\n"
                 "Not part of the issue reference.\n"
@@ -185,6 +189,7 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "  auth-proxy:8443",
                 "  Content-Type:application/json",
                 "  Cache-Control:no-store",
+                "  Issue: human-readable migration details",
                 "  Set it explicitly when upgrading.",
                 "",
                 "  The second paragraph also matters.",
@@ -192,6 +197,8 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "  use the new default.",
                 "",
                 "  update clients as well.",
+                "",
+                "  migrate the provider credential.",
                 "",
                 "  regenerate fixtures.",
                 "",

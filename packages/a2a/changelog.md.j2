@@ -1,7 +1,17 @@
 {% set reference_tokens = ("ref", "refs", "references", "see", "issue",
     "close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved") %}
-{% macro is_trailer_token(token) -%}
-{{ "yes" if token.replace("-", "").isalnum() and ("-" in token or token.lower() in reference_tokens) else "" }}
+{% macro is_reference(line) -%}
+{% set parts = line.split(none, 2) -%}
+{% if parts | length > 1 and line.startswith(parts[0]) -%}
+{% set keyword = parts[0].removesuffix(":").lower() -%}
+{% set identifier = parts[1].partition(":")[0] -%}
+{% set github = identifier.startswith("#") and identifier[1:].isascii() and identifier[1:].isdigit() -%}
+{% set project, dash, number = identifier.partition("-") -%}
+{% set jira = dash and project[:1].isalpha() and project.isascii() and project.isalnum()
+    and project.isupper() and number.isascii() and number.isdigit() -%}
+{{ "yes" if (keyword in reference_tokens and (github or jira))
+    or (github and "-" in keyword and keyword.replace("-", "").isalnum()) else "" }}
+{%- endif %}
 {%- endmacro %}
 {% set commit_types = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test") %}
 {% for entry in tree %}
@@ -19,9 +29,8 @@
 {% set token, colon, value = line.partition(":") %}
 {% set kind, opening, scope = token.partition("(") %}
 {% set footer = colon and kind in ("BREAKING CHANGE", "BREAKING-CHANGE") and (not opening or scope.endswith(")")) %}
-{% set ref_token, hash, reference = line.partition(" #") %}
-{% set is_trailer = (colon and value.startswith(" ") and is_trailer_token(token))
-    or (hash and reference[:1].isdigit() and is_trailer_token(ref_token)) %}
+{% set is_trailer = (colon and value.startswith(" ") and "-" in token and token.replace("-", "").isalnum())
+    or is_reference(line) %}
 {% set header, header_colon, _ = line[2:].partition(":") %}
 {% set commit_type, scope_open, commit_scope = header.rstrip("!").partition("(") %}
 {% set squash_bullet = line[:2] in ("* ", "- ") and header_colon and commit_type in commit_types
