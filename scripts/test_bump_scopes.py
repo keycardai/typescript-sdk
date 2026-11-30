@@ -118,55 +118,25 @@ class ChangelogSubjectTests(ScopedBumpHarness):
         fix = "fix(mcp): change the default (#43)"
         breaking = "feat(mcp)!: remove the old client (#44)"
         regular = "fix(mcp): restore compatibility (#45)"
+        body_breaking = "fix(mcp): retire the legacy adapter (#46)"
         workdir = self.create_fixture(
             "packages/mcp",
             [
                 f"{fix}\n\n"
-                "* fix(mcp): squash body bullet\n\n"
                 "fix(mcp): squash body paragraph\n\n"
-                "---------\n\n"
                 "Refs #43\n"
-                "BREAKING CHANGE: the old default is gone\n"
-                "https://example.com/migrate\n"
-                "port: 8080\n"
-                "client-id:my-client\n"
-                "auth-proxy:8443\n"
-                "Content-Type:application/json\n"
-                "Cache-Control:no-store\n"
-                "Issue: human-readable migration details\n"
-                "Set it explicitly when upgrading.\n\n"
-                "The second paragraph also matters.\n"
-                "BREAKING CHANGE(mcp): use the new default.\n"
-                "Reviewed-by: Test <test@example.com>\n"
-                "This line is not part of any footer.\n"
-                "Refs #45\n"
-                "BREAKING-CHANGE: update clients as well.\n"
-                "Refs: AGE-58\n"
-                "Not part of the reference trailer note.\n"
-                "BREAKING CHANGE: migrate the provider credential.\n"
-                "Refs SDK-173\n"
-                "Not part of the unpunctuated Jira reference.\n"
-                "BREAKING CHANGE: regenerate fixtures.\n"
-                "Refs: #41\n"
-                "Not part of the issue reference.\n"
-                "BREAKING CHANGE: close the legacy client.\n"
-                "cLoSeS #123: legacy client\n"
-                "Not part of the closing reference.\n"
-                "BREAKING CHANGE: review the new checklist.\n"
-                "rEfS #42: checklist\n"
-                "Not part of the checklist reference.\n"
-                "BREAKING CHANGE: see the guide.\n"
-                "References #8: migration guide\n"
-                "Not part of the guide reference.\n"
-                "BREAKING CHANGE: migrate your settings.\n\n"
-                "* fix(mcp): noise after a blank line\n"
-                "BREAKING CHANGE: update the schema.\n"
-                "- fix(mcp): noise after the footer\n"
-                "BREAKING CHANGE: restart the client.\n"
+                "BREAKING CHANGE(mcp):   use the new default.\n"
+                "* fix: squash body bullet\n"
                 "---------\n"
+                "https://example.com/migrate\n"
+                "port: 8080\n\n"
+                "This continuation must not render.\n"
+                "BREAKING-CHANGE(mcp): regenerate fixtures.\n"
+                "BREAKING CHANGE(other): ignore foreign footer.\n"
                 "Co-authored-by: Test <test@example.com>",
                 breaking,
-                regular,
+                f"{regular}\n\nBREAKING CHANGE: ignore unscoped footer.",
+                f"{body_breaking}\n\nfix(mcp)!: only a body marker",
             ],
         )
         output = self.run_in(workdir, ["cz", "changelog", "--dry-run"])
@@ -179,40 +149,13 @@ class ChangelogSubjectTests(ScopedBumpHarness):
                 "",
                 "**BREAKING CHANGE**",
                 "",
+                f"- {body_breaking}",
                 f"- {breaking}",
                 f"- {fix}",
                 "",
-                "  the old default is gone",
-                "  https://example.com/migrate",
-                "  port: 8080",
-                "  client-id:my-client",
-                "  auth-proxy:8443",
-                "  Content-Type:application/json",
-                "  Cache-Control:no-store",
-                "  Issue: human-readable migration details",
-                "  Set it explicitly when upgrading.",
-                "",
-                "  The second paragraph also matters.",
-                "",
                 "  use the new default.",
                 "",
-                "  update clients as well.",
-                "",
-                "  migrate the provider credential.",
-                "",
                 "  regenerate fixtures.",
-                "",
-                "  close the legacy client.",
-                "",
-                "  review the new checklist.",
-                "",
-                "  see the guide.",
-                "",
-                "  migrate your settings.",
-                "",
-                "  update the schema.",
-                "",
-                "  restart the client.",
             ],
         )
 

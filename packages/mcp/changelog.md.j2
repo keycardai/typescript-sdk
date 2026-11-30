@@ -1,59 +1,17 @@
-{% set reference_tokens = ("ref", "refs", "references", "see", "issue",
-    "close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved") %}
-{% macro is_reference(line) -%}
-{% set parts = line.split(none, 2) -%}
-{% if parts | length > 1 and line.startswith(parts[0]) -%}
-{% set keyword = parts[0].removesuffix(":").lower() -%}
-{% set identifier = parts[1].partition(":")[0] -%}
-{% set github = identifier.startswith("#") and identifier[1:].isascii() and identifier[1:].isdigit() -%}
-{% set project, dash, number = identifier.partition("-") -%}
-{% set jira = dash and project[:1].isalpha() and project.isascii() and project.isalnum()
-    and project.isupper() and number.isascii() and number.isdigit() -%}
-{{ "yes" if (keyword in reference_tokens and (github or jira))
-    or (github and "-" in keyword and keyword.replace("-", "").isalnum()) else "" }}
-{%- endif %}
-{%- endmacro %}
-{% set commit_types = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test") %}
 {% for entry in tree %}
 
 ## {{ entry.version }}{% if entry.date %} ({{ entry.date }}){% endif %}
 
 {% set subjects = {} %}
-{% set footers = {} %}
 {% for change in entry.changes.values() | sum(start=[]) %}
-{% if change.sha1 not in subjects %}
-{# The first match is the complete commit message, before the separate body block matches. #}
-{% set _ = subjects.update({change.sha1: change}) %}
-{% set active = namespace(note=none) %}
-{% for line in (change.body or "").splitlines() %}
-{% set token, colon, value = line.partition(":") %}
-{% set kind, opening, scope = token.partition("(") %}
-{% set footer = colon and kind in ("BREAKING CHANGE", "BREAKING-CHANGE") and (not opening or scope.endswith(")")) %}
-{% set is_trailer = (colon and value.startswith(" ") and "-" in token and token.replace("-", "").isalnum())
-    or is_reference(line) %}
-{% set header, header_colon, _ = line[2:].partition(":") %}
-{% set commit_type, scope_open, commit_scope = header.rstrip("!").partition("(") %}
-{% set squash_bullet = line[:2] in ("* ", "- ") and header_colon and commit_type in commit_types
-    and (not scope_open or commit_scope.endswith(")")) %}
-{% if footer %}
-{% set active.note = none %}
-{% if not scoped_breaking or not opening or scope[:-1] == subjects[change.sha1].scope %}
-{% set active.note = [value | trim] %}
-{% set _ = footers.setdefault(change.sha1, []).append(active.note) %}
-{% endif %}
-{% elif is_trailer or squash_bullet or line.strip() == "---------" %}
-{% set active.note = none %}
-{% elif active.note is not none %}
-{% set _ = active.note.append(line) %}
-{% endif %}
+{# The full commit is matched before Commitizen matches each body block. #}
+{% set _ = subjects.setdefault(change.sha1, change) %}
 {% endfor %}
-{% endif %}
-{% endfor %}
-{% for sha, change in subjects.items() if not (change.breaking or sha in footers) %}
+{% for change in subjects.values() if not change.breaking %}
 - {{ change.message }}
 {% endfor %}
-{% set breaking = subjects.items() | selectattr("1.breaking") | list %}
-{% if breaking or footers %}
+{% set breaking = subjects.values() | selectattr("breaking") | list %}
+{% if breaking %}
 
 {# Release detection stops at any line starting with ## in an Unreleased preview. #}
 {% if entry.version == "Unreleased" %}
@@ -62,11 +20,15 @@
 ### BREAKING CHANGE
 {% endif %}
 
-{% for sha, change in subjects.items() if change.breaking or sha in footers %}
+{% for change in breaking %}
 - {{ change.message }}
-{% for footer in footers.get(sha, []) %}
+{% set footer_tokens = ("BREAKING CHANGE(mcp)", "BREAKING-CHANGE(mcp)") %}
+{% for line in (change.body or "").split("\n") %}
+{% set token, colon, value = line.partition(":") %}
+{% if colon and token.removesuffix("!") in footer_tokens and value | trim %}
 
-{{ footer | join("\n") | trim | indent(2, true) }}
+  {{ value | trim }}
+{% endif %}
 {% endfor %}
 {% endfor %}
 {% endif %}
