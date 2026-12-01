@@ -20,10 +20,6 @@ function requireNonEmptyCredential(
   }
 }
 
-/**
- * Strips trailing slashes so "https://zone.keycard.cloud/" and
- * "https://zone.keycard.cloud" select the same credential entry.
- */
 export type ClientSecretCredentials =
   | [clientId: string, clientSecret: string]
   | Record<string, [clientId: string, clientSecret: string]>;
@@ -69,6 +65,7 @@ export class ClientSecret implements ApplicationCredential {
           throw new TypeError(`ClientSecret: issuer "${issuer}" must map to [clientId, clientSecret]`);
         }
         requireNonEmptyCredential(tuple[0], tuple[1], ` for issuer "${issuer}"`);
+        // Strip trailing slashes so either issuer form selects the same entry.
         this.#credentialsByIssuer.set(trimTrailingSlashes(issuer), [tuple[0], tuple[1]]);
       }
       if (this.#credentialsByIssuer.size === 0) {
