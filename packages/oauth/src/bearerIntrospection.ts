@@ -5,6 +5,7 @@ import { isTransientMetadataFailure, MetadataRetryCache } from "./metadataRetry.
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "./requestSignal.js";
 import { DEFAULT_DISCOVERY_TTL_MS } from "./tokenEndpoint.js";
 import { introspectToken, isUrlWithProtocol, resolveIntrospectionEndpoint } from "./tokenIntrospection.js";
+import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 
 export interface BearerIntrospectionOptions {
   /** Checks the current status of locally verified tokens. Defaults to false. */
@@ -40,12 +41,12 @@ export function configureBearerIntrospection(
   }
   let forIssuer: (issuer: string) => ApplicationCredential | undefined;
   if (isApplicationCredential(credential)) {
-    const allowedIssuers = credential.zoneIssuers?.map(normalizeIssuer);
+    const allowedIssuers = credential.zoneIssuers?.map(trimTrailingSlashes);
     if (multiZone && !allowedIssuers?.length) {
       throw new ConfigurationError("Bearer introspection requires credentials keyed by issuer for a multi-zone verifier");
     }
     const authenticator = requireClientAuthentication(credential, "Bearer introspection");
-    forIssuer = issuer => !allowedIssuers || allowedIssuers.includes(normalizeIssuer(issuer)) ? authenticator : undefined;
+    forIssuer = issuer => !allowedIssuers || allowedIssuers.includes(trimTrailingSlashes(issuer)) ? authenticator : undefined;
   } else {
     const entries = Object.entries(credential);
     if (entries.length === 0) throw new ConfigurationError("Bearer introspection requires a credential");
@@ -55,13 +56,13 @@ export function configureBearerIntrospection(
         throw new ConfigurationError("Bearer introspection requires an application credential for each issuer");
       }
       requireClientAuthentication(value, "Bearer introspection");
-      const normalizedIssuer = normalizeIssuer(issuer);
+      const normalizedIssuer = trimTrailingSlashes(issuer);
       if (credentials.has(normalizedIssuer)) {
         throw new ConfigurationError("Bearer introspection requires a single credential per issuer");
       }
       credentials.set(normalizedIssuer, value);
     }
-    forIssuer = issuer => credentials.get(normalizeIssuer(issuer));
+    forIssuer = issuer => credentials.get(trimTrailingSlashes(issuer));
   }
 
   const timeoutMs = Math.min(introspectionTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS);
@@ -115,10 +116,6 @@ export function configureBearerIntrospection(
       return unavailable(describeFailure(error));
     }
   };
-}
-
-function normalizeIssuer(issuer: string): string {
-  return issuer.replace(/\/+$/, "");
 }
 
 function isApplicationCredential(
