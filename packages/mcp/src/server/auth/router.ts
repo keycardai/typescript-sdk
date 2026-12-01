@@ -2,7 +2,7 @@ import express from "express";
 import type { InferredOAuthProtectedResourceMetadata } from "../../shared/auth.js";
 import { protectedResourceMetadataHandler, authorizationServerMetadataHandler } from "./handlers/metadata.js";
 import {
-  AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH, requestTarget, resolveResourceBinding, warnLegacy, zoneIssuers,
+  AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH, canonicalHost, requestTarget, resolveResourceBinding, warnLegacy, zoneIssuers,
   type ResourceBindingOptions, type ResourceIdentifier,
 } from "./resourceBinding.js";
 export { keycardMetadataRouter } from "@keycardai/express";
@@ -53,7 +53,7 @@ export function mcpAuthMetadataRouter(options: InferredAuthMetadataOptions): exp
     if (documents.size) router.use((req, res, next) => {
       if (req.method !== "GET" && req.method !== "OPTIONS") return next();
       const entries = documents.get(requestTarget(req.url));
-      const host = req.headers.host?.toLowerCase().replace(/:0+(\d+)$/, ":$1");
+      const host = canonicalHost(req.headers.host);
       const entry = entries?.length === 1 ? entries[0]
         : entries?.find(({ url }) => url.host === host)
           ?? entries?.find(({ url }) => url.host === host?.replace(url.protocol === "https:" ? /:443$/ : /:80$/, ""));

@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { RequestHandler } from "express";
 import { getRequestOrigin } from "./host.js";
 import {
-  AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH, requestTarget, resolveResourceBinding, warnLegacy, zoneIssuers,
+  AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH, canonicalHost, requestTarget, resolveResourceBinding, warnLegacy, zoneIssuers,
   type ResourceBindingOptions, type ResourceIdentifier,
 } from "./resourceBinding.js";
 
@@ -97,7 +97,7 @@ export function metadataRouter(
   if (documents.size) {
     const findDocument: RequestHandler = (req, res, next) => {
       const entries = documents.get(requestTarget(req.url));
-      const host = req.headers.host?.toLowerCase().replace(/:0+(\d+)$/, ":$1");
+      const host = canonicalHost(req.headers.host);
       const entry = entries?.length === 1 ? entries[0]
         : entries?.find(({ url }) => url.host === host)
           ?? entries?.find(({ url }) => url.host === host?.replace(url.protocol === "https:" ? /:443$/ : /:80$/, ""));
