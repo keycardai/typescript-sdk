@@ -34,6 +34,7 @@ import { JWKSOAuthKeyring, JWTVerifier } from "@keycardai/oauth";
 import { HTTPException, isStudioUser } from "@langchain/langgraph-sdk/auth";
 import type { Auth, AuthFilters } from "@langchain/langgraph-sdk/auth";
 import { OWNER_KEY, SUBJECT_TOKEN_FIELD } from "./servedCaller.js";
+import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 
 /** The result of verifying one inbound bearer. */
 export interface VerifiedCaller {
@@ -167,7 +168,7 @@ export function zoneAuthenticator(
   // Zone tokens carry no trailing slash in their issuer, and the verifier
   // matches issuers exactly, so a slash on the configured zoneUrl would reject
   // every token while the challenge names a correct-looking URL.
-  const zoneUrl = options.zoneUrl.replace(/\/+$/, "");
+  const zoneUrl = trimTrailingSlashes(options.zoneUrl);
   const metadata = metadataUrl(zoneUrl);
   let verify = options.verify;
 
