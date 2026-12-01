@@ -792,6 +792,58 @@ describe("resourceTransport", () => {
     expect(second).toBe(fromInit.signal);
   });
 
+  // A Request from node-fetch, the undici package or another realm fails `instanceof Request`.
+  function foreignRequest(signal?: AbortSignal) {
+    return {
+      url: "https://api.example.com",
+      method: "POST",
+      headers: new Map([
+        ["Authorization", "Bearer old"],
+        ["Content-Type", "application/json"],
+        ["X-Trace", "1"],
+      ]),
+      signal,
+    };
+  }
+
+  it("keeps a foreign Request's headers and replaces its Authorization", async () => {
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
+    const request = foreignRequest();
+
+    await send(request as unknown as Request);
+
+    const [input, init] = fetchMock.mock.calls[0];
+    const headers = new Headers(init?.headers);
+    expect(input).toBe(request);
+    expect(headers.get("authorization")).toBe("Bearer resource-token");
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(headers.get("x-trace")).toBe("1");
+    expect(request.headers.get("Authorization")).toBe("Bearer old");
+  });
+
+  it("aborts the token wait when a foreign Request's signal aborts", async () => {
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({
+      source: {
+        resourceToken: (_resource, options) =>
+          new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener("abort", () => reject(options.signal?.reason));
+          }),
+      },
+      resource: RESOURCE,
+      fetch: fetchMock as typeof fetch,
+    });
+    const controller = new AbortController();
+    const reason = new Error("caller gave up");
+
+    const pending = rejection(send(foreignRequest(controller.signal) as unknown as Request));
+    controller.abort(reason);
+
+    expect(await pending).toBe(reason);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("replaces a Request's headers with init.headers, as fetch does", async () => {
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });

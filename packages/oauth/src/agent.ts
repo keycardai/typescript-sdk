@@ -243,11 +243,15 @@ export function resourceTransport(options: ResourceTransportOptions): typeof fet
   const { source, resource, scopes, fetch: send } = options;
 
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-    const token = await source.resourceToken(resource, { scopes, signal: signal ?? undefined });
+    // Read by shape, not `instanceof Request`: a Request from another class or
+    // realm (node-fetch, the undici package, a vm context) fails that check,
+    // and its headers and signal would be silently dropped.
+    const request = typeof input === "string" || input instanceof URL ? undefined : (input as Partial<Request>);
+    const signal = init?.signal ?? request?.signal ?? undefined;
+    const token = await source.resourceToken(resource, { scopes, signal });
 
     // init.headers, when given, replaces the Request's headers, as fetch does.
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    const headers = new Headers(init?.headers ?? request?.headers);
     headers.set("Authorization", `Bearer ${token.accessToken}`);
     return (send ?? fetch)(input, { ...init, headers });
   };
