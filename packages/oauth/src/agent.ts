@@ -228,11 +228,11 @@ export interface ResourceTransportOptions {
  * Node's global `fetch` drops `Authorization` on a redirect to another
  * origin, as the Fetch standard requires. A replacement passed as
  * `options.fetch` may not, so through it a request to the resource's origin
- * that leaves `init.redirect` unset is sent with `redirect: "manual"`, and
- * one with `init.redirect: "follow"` is refused before the source is called.
- * `"manual"` and `"error"` pass through. Only `init.redirect` counts: a
- * `Request`'s own `redirect` reads `"follow"` when never set, so it cannot
- * be told from an explicit choice and is overridden like an unset mode.
+ * with `init.redirect: "follow"` is refused before the source is called, and
+ * one with `"manual"` or `"error"`, in `init` or on a `Request`, passes
+ * through. Otherwise it is sent with `redirect: "manual"`. A `Request`'s own
+ * `"follow"` is overridden rather than refused: it is the default, so an
+ * explicit choice cannot be told from an unset one.
  *
  * The caller's `Request` and `init` are not modified. An error from the
  * source propagates as thrown, so the agent predicates apply to it, and the
@@ -270,7 +270,7 @@ export function resourceTransport(options: ResourceTransportOptions): typeof fet
             'use "manual" or the global fetch',
         );
       }
-      if (init?.redirect === undefined) {
+      if (init?.redirect === undefined && (request?.redirect ?? "follow") === "follow") {
         sendInit.redirect = "manual";
       }
     }

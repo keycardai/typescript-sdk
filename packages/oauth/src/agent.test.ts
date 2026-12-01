@@ -991,6 +991,18 @@ describe("resourceTransport", () => {
     expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toStrictEqual(["manual", "error"]);
   });
 
+  it("through a replacement fetch, a Request's own redirect manual or error passes through", async () => {
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
+
+    await send(new Request(RESOURCE, { redirect: "error" }));
+    await send(new Request(RESOURCE, { redirect: "manual" }));
+
+    // The mode fetch applies: init's when set, else the Request's.
+    const modes = fetchMock.mock.calls.map(([input, init]) => init?.redirect ?? (input as Request).redirect);
+    expect(modes).toStrictEqual(["error", "manual"]);
+  });
+
   it("through a replacement fetch, sends init redirect follow to another origin unchanged", async () => {
     const source = stubSource();
     const fetchMock = recordingFetch();
