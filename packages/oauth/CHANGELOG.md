@@ -1,3 +1,6 @@
+## 0.43.1-keycardai-oauth (2026-12-01)
+- fix(oauth): trim trailing slashes without a regex and bump vulnerable dependencies (#481)
+
 ## 0.43.0-keycardai-oauth (2026-11-26)
 
 
