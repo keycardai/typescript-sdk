@@ -17,6 +17,7 @@ import {
   type HostKvSubjectTokenStore,
   type SubjectTokenStore,
 } from "./subjectTokens.js";
+import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 import { KeycardZoneClient, type ZoneClient } from "./zoneClient.js";
 
 /** Default skew: a cached token this close to expiry is replaced. */
@@ -171,7 +172,7 @@ export function resolveConnectionConfig(
   }
 
   const connectionName = options.connectionName ?? options.resource;
-  const issuer = options.zoneUrl?.replace(/\/+$/, "");
+  const issuer = options.zoneUrl == null ? undefined : trimTrailingSlashes(options.zoneUrl);
   const scope = joinScopes(options.requestScopes);
   const skewSeconds = options.expirySkewSeconds ?? DEFAULT_EXPIRY_SKEW_SECONDS;
 
