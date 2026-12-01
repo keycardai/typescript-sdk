@@ -15,6 +15,7 @@ import {
   type HostKvSubjectTokenStore,
   type SubjectTokenStore,
 } from "./subjectTokens.js";
+import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 
 /** Claims never copied into `AuthContext.attributes`. `iss` is projected on purpose. */
 const RESERVED_CLAIMS = new Set(["aud", "exp", "iat", "jti", "nbf", "sub", SUBJECT_TOKEN_ATTRIBUTE]);
@@ -107,7 +108,7 @@ export function keycardAuth(options: KeycardAuthOptions): KeycardTokenVerifier {
 
   // Zone tokens carry no trailing slash in `iss`; a slash on the configured
   // zoneUrl would otherwise make every zone token unrecognized.
-  const issuer = options.zoneUrl?.replace(/\/+$/, "");
+  const issuer = options.zoneUrl == null ? undefined : trimTrailingSlashes(options.zoneUrl);
   const retention: string = options.retainSubjectToken ?? "memory";
   if (!RETENTIONS.has(retention)) {
     throw new Error(

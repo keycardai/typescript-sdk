@@ -95,11 +95,7 @@ describe('web-app flow', () => {
         'SHA-256',
         new TextEncoder().encode(flow.codeVerifier),
       );
-      const expected = Buffer.from(digest)
-        .toString('base64')
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=+$/, '');
+      const expected = Buffer.from(digest).toString('base64url');
       expect(new URL(flow.url).searchParams.get('code_challenge')).toBe(expected);
     });
 

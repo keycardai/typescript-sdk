@@ -15,6 +15,7 @@ import {
   SUBJECT_TOKEN_ATTRIBUTE,
   type SubjectTokenStore,
 } from "./subjectTokens.js";
+import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 
 /** Claims never copied into `SessionAuthContext.attributes`. */
 const RESERVED_CLAIMS = new Set([
@@ -96,7 +97,7 @@ export function keycardAuth(options: KeycardAuthOptions): AuthFn<Request> {
 
   // Zone tokens carry no trailing slash in `iss`; a slash on the configured
   // zoneUrl would otherwise make every zone token unrecognized.
-  const issuer = options.zoneUrl?.replace(/\/+$/, "");
+  const issuer = options.zoneUrl == null ? undefined : trimTrailingSlashes(options.zoneUrl);
   const principalType = options.principalType ?? "user";
   const retention = options.retainSubjectToken ?? "memory";
   const store = options.subjectTokens ?? defaultSubjectTokenStore;

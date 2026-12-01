@@ -3,6 +3,7 @@ import { basicAuthorization } from "../basicAuthorization.js";
 import { ConfigurationError } from "../errors.js";
 import { omitWhenPrinted } from "../printed.js";
 import { omitTokenExchangeSecrets, type TokenExchangeRequest } from "../tokenExchange.js";
+import { trimTrailingSlashes } from "../trimTrailingSlashes.js";
 
 const ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
 const SINGLE_CREDENTIAL_KEY = "__default__";
@@ -17,14 +18,6 @@ function requireNonEmptyCredential(
       `ClientSecret: client_id and client_secret must be non-empty strings${issuerContext}`,
     );
   }
-}
-
-/**
- * Strips trailing slashes so "https://zone.keycard.cloud/" and
- * "https://zone.keycard.cloud" select the same credential entry.
- */
-function normalizeIssuer(issuer: string): string {
-  return issuer.replace(/\/+$/, "");
 }
 
 export type ClientSecretCredentials =
@@ -72,7 +65,8 @@ export class ClientSecret implements ApplicationCredential {
           throw new TypeError(`ClientSecret: issuer "${issuer}" must map to [clientId, clientSecret]`);
         }
         requireNonEmptyCredential(tuple[0], tuple[1], ` for issuer "${issuer}"`);
-        this.#credentialsByIssuer.set(normalizeIssuer(issuer), [tuple[0], tuple[1]]);
+        // Strip trailing slashes so either issuer form selects the same entry.
+        this.#credentialsByIssuer.set(trimTrailingSlashes(issuer), [tuple[0], tuple[1]]);
       }
       if (this.#credentialsByIssuer.size === 0) {
         throw new TypeError("ClientSecret: issuer-keyed credentials must contain at least one issuer");
@@ -102,7 +96,7 @@ export class ClientSecret implements ApplicationCredential {
     if (!issuer) {
       return null;
     }
-    const tuple = this.#credentialsByIssuer.get(normalizeIssuer(issuer));
+    const tuple = this.#credentialsByIssuer.get(trimTrailingSlashes(issuer));
     return tuple ? printedAuth(tuple) : null;
   }
 

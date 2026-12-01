@@ -14,6 +14,7 @@ import { A2ADiscoveryError } from "./errors.js";
 import { boundedPeerFetch, peerResponseLimit } from "./peer-response.js";
 import type { AgentServiceConfig } from "./config.js";
 import { getAuthServerUrl } from "./config.js";
+import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 
 const MAX_INVOCATION_REDIRECTS = 10;
 
@@ -230,7 +231,7 @@ function withConventionEndpoint(card: AgentCard, target: string): AgentCard {
   return {
     ...card,
     supportedInterfaces: [{
-      url: `${target.replace(/\/+$/, "")}/a2a/jsonrpc`,
+      url: `${trimTrailingSlashes(target)}/a2a/jsonrpc`,
       protocolBinding: "JSONRPC",
       protocolVersion: A2A_PROTOCOL_VERSION,
       tenant: "",

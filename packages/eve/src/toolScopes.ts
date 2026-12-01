@@ -2,6 +2,7 @@ import { InsufficientScopeError } from "@keycardai/oauth";
 import type { SessionAuthContext } from "eve/context";
 
 import { parseScopes } from "./auth.js";
+import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 
 /**
  * The slice of eve's tool context the scope helpers read. Structural, so a
@@ -35,7 +36,7 @@ function keycardPrincipal(
   const current = ctx.session.auth.current;
   if (current === null || current.authenticator !== "keycard") return null;
   if (current.issuer === undefined) return null;
-  if (options.zoneUrl !== undefined && current.issuer !== options.zoneUrl.replace(/\/+$/, "")) {
+  if (options.zoneUrl !== undefined && current.issuer !== trimTrailingSlashes(options.zoneUrl)) {
     return null;
   }
   return current;

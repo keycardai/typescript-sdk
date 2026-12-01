@@ -55,12 +55,7 @@ export function recordingZoneClient(
 
 /** A JWT with the given `exp`, unsigned: the expiry check never verifies one. */
 export function jwtWithExp(exp: number): string {
-  const encode = (value: object) =>
-    Buffer.from(JSON.stringify(value))
-      .toString("base64")
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${encode({ alg: "none" })}.${encode({ sub: "user", exp })}.signature`;
 }
 
