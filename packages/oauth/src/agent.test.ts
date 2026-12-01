@@ -959,19 +959,17 @@ describe("resourceTransport", () => {
     expect(sent).toStrictEqual([["authorization", "Bearer resource-token"]]);
   });
 
-  it("sends with redirect manual through a replacement fetch unless the caller chose manual or error", async () => {
+  it("53: through a replacement fetch, an unset redirect mode is sent as manual, a Request's included", async () => {
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
 
     await send(RESOURCE);
     await send(new Request(RESOURCE));
-    await send(new Request(RESOURCE, { redirect: "error" }));
-    await send(RESOURCE, { redirect: "error" });
 
-    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toStrictEqual(["manual", "manual", undefined, "error"]);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toStrictEqual(["manual", "manual"]);
   });
 
-  it("refuses an explicit redirect follow through a replacement fetch before calling the source", async () => {
+  it("53: through a replacement fetch, init redirect follow is a configuration error before the source is called", async () => {
     const source = stubSource();
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source, resource: RESOURCE, fetch: fetchMock as typeof fetch });
@@ -981,6 +979,28 @@ describe("resourceTransport", () => {
     expect(error).toBeInstanceOf(ConfigurationError);
     expect(source.calls).toHaveLength(0);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("through a replacement fetch, init redirect manual and error pass through", async () => {
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
+
+    await send(RESOURCE, { redirect: "manual" });
+    await send(RESOURCE, { redirect: "error" });
+
+    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toStrictEqual(["manual", "error"]);
+  });
+
+  it("through a replacement fetch, sends init redirect follow to another origin unchanged", async () => {
+    const source = stubSource();
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source, resource: RESOURCE, fetch: fetchMock as typeof fetch });
+    const init: RequestInit = { redirect: "follow" };
+
+    await send("https://other.example/x", init);
+
+    expect(source.calls).toHaveLength(0);
+    expect(fetchMock.mock.calls[0][1]).toBe(init);
   });
 
   describe("redirects through the global fetch", () => {
