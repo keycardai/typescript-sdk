@@ -9,6 +9,7 @@ import {
   HTTPError,
   NetworkError,
 } from "./errors.js";
+import { isLoopbackHostname, urlOrigin } from "./origin.js";
 import type { TokenResponse } from "./tokenExchange.js";
 
 export {
@@ -295,27 +296,16 @@ function resourceOrigin(resource: string): string {
   if ((url.protocol !== "https:" && url.protocol !== "http:") || !url.hostname) {
     throw new ConfigurationError("resourceTransport: resource must be an https or http URL with a host");
   }
-  if (url.protocol === "http:" && !isLoopback(url.hostname)) {
+  if (url.protocol === "http:" && !isLoopbackHostname(url.hostname)) {
     throw new ConfigurationError("resourceTransport: an http resource must be on a loopback host");
   }
   return url.origin;
 }
 
-// `hostname` comes from URL, which lowercases it, canonicalises IPv4 to
-// dotted decimal and compresses IPv6, so these forms are exhaustive.
-function isLoopback(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname);
-}
-
 function requestOrigin(input: RequestInfo | URL): string | undefined {
   // A Request (of any realm) carries `url`; a URL (of any realm) carries `href`.
   const href = typeof input === "string" ? input : ((input as { url?: unknown }).url ?? (input as { href?: unknown }).href);
-  if (typeof href !== "string") return undefined;
-  try {
-    return new URL(href).origin;
-  } catch {
-    return undefined;
-  }
+  return typeof href === "string" ? urlOrigin(href) : undefined;
 }
 
 function resolveSocket(
