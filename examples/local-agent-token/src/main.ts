@@ -29,7 +29,8 @@
  * Configuration (environment variables):
  *
  *   KEYCARD_RESOURCE  Resource indicator to mint for (default https://api.github.com)
- *   KEYCARD_URL       URL to GET with the token (default https://api.github.com/user)
+ *   KEYCARD_URL       URL to GET; carries the token only on KEYCARD_RESOURCE's origin
+ *                     (default https://api.github.com/user)
  *   KEYCARD_SCOPES    Space-separated scopes (optional)
  *   KEYCARD_ORG       Organization id, for the `keycard agent` daemon (optional)
  *   KEYCARD_ZONE      Zone id, for the `keycard agent` daemon (optional)

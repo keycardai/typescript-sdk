@@ -215,23 +215,30 @@ export interface ResourceTransportOptions {
 
 /**
  * Returns a `fetch`-compatible function that sets
- * `Authorization: Bearer <token>` on every request, replacing any existing
- * value, with a token from `source` for `resource`. The resource is fixed,
- * never derived from the request URL: use one transport per resource.
+ * `Authorization: Bearer <token>` on every request to `resource`'s origin,
+ * replacing any existing value, with a token from `source` for `resource`.
+ * The resource is fixed, never derived from the request URL: use one
+ * transport per resource.
  *
- * Nothing checks the request URL against `resource`: the token goes to
- * whatever URL the transport is called with, so never call it with a URL an
- * untrusted party chose. Redirects are left to the `fetch` in use. Node's
- * global `fetch` drops `Authorization` on a cross-origin redirect; a
- * replacement passed as `options.fetch` may not, so pass
- * `redirect: "manual"` in `init` when that matters.
+ * Only a request whose origin (scheme, host and port) matches `resource`'s
+ * carries the token. A request to any other origin, or one whose URL does
+ * not parse, is sent unchanged and the source is not called.
+ *
+ * Node's global `fetch` drops `Authorization` on a redirect to another
+ * origin, as the Fetch standard requires. A replacement passed as
+ * `options.fetch` may not, so through it a request to the resource's origin
+ * is sent with `redirect: "manual"` unless the caller chose `"manual"` or
+ * `"error"`; a `Request`'s default `"follow"` counts as unchosen. An explicit
+ * `redirect: "follow"` in `init` is refused rather than overridden.
  *
  * The caller's `Request` and `init` are not modified. An error from the
  * source propagates as thrown, so the agent predicates apply to it, and the
  * request is not sent. The transport adds no timeout; `init.signal` bounds
  * both the token and the request.
  *
- * Throws {@link ConfigurationError} when `source` or `resource` is missing.
+ * Throws {@link ConfigurationError} when `source` or `resource` is missing,
+ * or when `resource` is not an `https` URL or an `http` URL on a loopback
+ * host (`localhost`, `127.0.0.0/8` or `[::1]`).
  */
 export function resourceTransport(options: ResourceTransportOptions): typeof fetch {
   if (!options?.source) {
@@ -241,20 +248,74 @@ export function resourceTransport(options: ResourceTransportOptions): typeof fet
     throw new ConfigurationError("resourceTransport: resource is required");
   }
   const { source, resource, scopes, fetch: send } = options;
+  const origin = resourceOrigin(resource);
 
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (requestOrigin(input) !== origin) {
+      return (send ?? fetch)(input, init);
+    }
+
     // Read by shape, not `instanceof Request`: a Request from another class or
     // realm (node-fetch, the undici package, a vm context) fails that check,
     // and its headers and signal would be silently dropped.
     const request = typeof input === "string" || input instanceof URL ? undefined : (input as Partial<Request>);
+    const sendInit: RequestInit = { ...init };
+    if (send) {
+      if (init?.redirect === "follow") {
+        throw new ConfigurationError(
+          'resourceTransport: redirect "follow" through options.fetch could carry the token to another origin; ' +
+            'use "manual" or the global fetch',
+        );
+      }
+      if (init?.redirect === undefined && (request?.redirect ?? "follow") === "follow") {
+        sendInit.redirect = "manual";
+      }
+    }
+
     const signal = init?.signal ?? request?.signal ?? undefined;
     const token = await source.resourceToken(resource, { scopes, signal });
 
     // init.headers, when given, replaces the Request's headers, as fetch does.
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set("Authorization", `Bearer ${token.accessToken}`);
-    return (send ?? fetch)(input, { ...init, headers });
+    sendInit.headers = headers;
+    return (send ?? fetch)(input, sendInit);
   };
+}
+
+// Credential Placement's origin rule: an `http` resource must be loopback, so
+// its token never crosses the network in the clear.
+function resourceOrigin(resource: string): string {
+  let url: URL;
+  try {
+    url = new URL(resource);
+  } catch {
+    throw new ConfigurationError("resourceTransport: resource must be an absolute https or http URL");
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || !url.hostname) {
+    throw new ConfigurationError("resourceTransport: resource must be an https or http URL with a host");
+  }
+  if (url.protocol === "http:" && !isLoopback(url.hostname)) {
+    throw new ConfigurationError("resourceTransport: an http resource must be on a loopback host");
+  }
+  return url.origin;
+}
+
+// `hostname` comes from URL, which lowercases it, canonicalises IPv4 to
+// dotted decimal and compresses IPv6, so these forms are exhaustive.
+function isLoopback(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname);
+}
+
+function requestOrigin(input: RequestInfo | URL): string | undefined {
+  // A Request (of any realm) carries `url`; a URL (of any realm) carries `href`.
+  const href = typeof input === "string" ? input : ((input as { url?: unknown }).url ?? (input as { href?: unknown }).href);
+  if (typeof href !== "string") return undefined;
+  try {
+    return new URL(href).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 function resolveSocket(

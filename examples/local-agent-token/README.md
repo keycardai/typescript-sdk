@@ -31,7 +31,7 @@ The socket is the first of: the `socket` option, `KEYCARD_SOCKET` (which
 | Variable | Required | Description |
 | --- | --- | --- |
 | `KEYCARD_RESOURCE` | no | Resource indicator to mint for (default `https://api.github.com`) |
-| `KEYCARD_URL` | no | URL to GET with the token (default `https://api.github.com/user`) |
+| `KEYCARD_URL` | no | URL to GET; it carries the token only on `KEYCARD_RESOURCE`'s origin (default `https://api.github.com/user`) |
 | `KEYCARD_SCOPES` | no | Space-separated scopes |
 | `KEYCARD_ORG` | no | Organization id, for the `keycard agent` daemon |
 | `KEYCARD_ZONE` | no | Zone id, for the `keycard agent` daemon |

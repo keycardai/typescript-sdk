@@ -875,6 +875,161 @@ describe("resourceTransport", () => {
     }
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1]).not.toHaveProperty("redirect");
+  });
+
+  it("45: attaches the token to the resource's origin, comparing host without case and the default port as absent", async () => {
+    const source = stubSource();
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source, resource: "https://API.example", fetch: fetchMock as typeof fetch });
+
+    await send("https://api.example/x");
+    await send(new URL("https://api.example:443/y"));
+
+    expect(source.calls).toHaveLength(2);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer resource-token");
+    }
+  });
+
+  it.each(["https://other.example/x", "http://api.example/x", "https://api.example:8443/x"])(
+    "46: sends a request to %s unchanged without calling the source",
+    async (url) => {
+      const source = stubSource();
+      const fetchMock = recordingFetch();
+      const send = resourceTransport({ source, resource: "https://api.example", fetch: fetchMock as typeof fetch });
+      const init: RequestInit = { headers: { Authorization: "Bearer app" } };
+
+      await send(url, init);
+
+      expect(source.calls).toHaveLength(0);
+      expect(fetchMock.mock.calls[0][0]).toBe(url);
+      expect(fetchMock.mock.calls[0][1]).toBe(init);
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer app");
+    },
+  );
+
+  it("46: sends a foreign Request to another origin unchanged without calling the source", async () => {
+    const source = stubSource();
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source, resource: "https://other.example", fetch: fetchMock as typeof fetch });
+    const request = foreignRequest();
+
+    await send(request as unknown as Request);
+
+    expect(source.calls).toHaveLength(0);
+    expect(fetchMock.mock.calls[0]).toStrictEqual([request, undefined]);
+  });
+
+  it("47: refuses an http resource on a non-loopback host", () => {
+    const source = stubSource();
+
+    expect(() => resourceTransport({ source, resource: "http://api.example" })).toThrow(ConfigurationError);
+    expect(source.calls).toHaveLength(0);
+  });
+
+  it.each(["http://localhost:8080", "http://127.0.0.1", "http://[::1]:3000"])(
+    "48: attaches the token to the loopback http resource %s",
+    async (resource) => {
+      const fetchMock = recordingFetch();
+      const send = resourceTransport({ source: stubSource(), resource, fetch: fetchMock as typeof fetch });
+
+      await send(`${resource}/x`);
+
+      expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer resource-token");
+    },
+  );
+
+  it.each(["urn:example:api", "api.example"])("49: refuses the resource %s", (resource) => {
+    expect(() => resourceTransport({ source: stubSource(), resource })).toThrow(ConfigurationError);
+  });
+
+  it("50: sends one Authorization header in place of the request's two", async () => {
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
+
+    await send(RESOURCE, {
+      headers: [
+        ["Authorization", "Bearer one"],
+        ["Authorization", "Bearer two"],
+      ],
+    });
+
+    const sent = [...new Headers(fetchMock.mock.calls[0][1]?.headers)].filter(([name]) => name === "authorization");
+    expect(sent).toStrictEqual([["authorization", "Bearer resource-token"]]);
+  });
+
+  it("sends with redirect manual through a replacement fetch unless the caller chose manual or error", async () => {
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
+
+    await send(RESOURCE);
+    await send(new Request(RESOURCE));
+    await send(new Request(RESOURCE, { redirect: "error" }));
+    await send(RESOURCE, { redirect: "error" });
+
+    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toStrictEqual(["manual", "manual", undefined, "error"]);
+  });
+
+  it("refuses an explicit redirect follow through a replacement fetch before calling the source", async () => {
+    const source = stubSource();
+    const fetchMock = recordingFetch();
+    const send = resourceTransport({ source, resource: RESOURCE, fetch: fetchMock as typeof fetch });
+
+    const error = await rejection(send(RESOURCE, { redirect: "follow" }));
+
+    expect(error).toBeInstanceOf(ConfigurationError);
+    expect(source.calls).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe("redirects through the global fetch", () => {
+    const servers: http.Server[] = [];
+
+    async function listen(handler: http.RequestListener): Promise<string> {
+      const server = http.createServer(handler);
+      servers.push(server);
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    }
+
+    afterEach(async () => {
+      await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
+    });
+
+    it("51: a redirect to another origin arrives without Authorization", async () => {
+      const seen: (string | undefined)[] = [];
+      const other = await listen((req, res) => {
+        seen.push(req.headers.authorization);
+        res.end("ok");
+      });
+      const resource = await listen((_req, res) => {
+        res.writeHead(302, { Location: `${other}/x` });
+        res.end();
+      });
+
+      const response = await resourceTransport({ source: stubSource(), resource })(`${resource}/start`);
+
+      expect(response.status).toBe(200);
+      expect(seen).toStrictEqual([undefined]);
+    });
+
+    it("52: a redirect within the resource's origin keeps Authorization", async () => {
+      const seen: [string | undefined, string | undefined][] = [];
+      const resource = await listen((req, res) => {
+        seen.push([req.url, req.headers.authorization]);
+        if (req.url === "/start") res.writeHead(302, { Location: "/next" });
+        res.end("ok");
+      });
+
+      const response = await resourceTransport({ source: stubSource(), resource })(`${resource}/start`);
+
+      expect(response.status).toBe(200);
+      expect(seen).toStrictEqual([
+        ["/start", "Bearer resource-token"],
+        ["/next", "Bearer resource-token"],
+      ]);
+    });
   });
 });
 
@@ -917,7 +1072,7 @@ describe("integration against a fake agent", () => {
 
     await source.resourceToken(RESOURCE);
     await source.resourceToken(RESOURCE);
-    const response = await resourceTransport({ source, resource: RESOURCE })(resourceUrl);
+    const response = await resourceTransport({ source, resource: resourceUrl })(resourceUrl);
 
     expect(response.status).toBe(200);
     expect(seenAuthorization).toStrictEqual(["Bearer agent-token"]);
