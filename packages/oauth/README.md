@@ -364,6 +364,39 @@ Use a confidential client credential. The SDK posts to the advertised
 `metadata` to skip discovery. An inactive token returns `{ active: false }`
 without throwing.
 
+### Local Agent Token Source (Node.js only)
+
+```typescript
+import { AgentTokenSource, isDeclined, resourceTransport } from "@keycardai/oauth/agent";
+
+// No socket: KEYCARD_SOCKET (set by `keycard run`), else the `keycard agent`
+// daemon's default socket, which needs org and zone.
+const source = new AgentTokenSource({ workload: "nightly-digest", org: "org_1", zone: "zone_1" });
+
+const token = await source.resourceToken("https://api.github.com", { scopes: ["repo"] });
+
+const githubFetch = resourceTransport({ source, resource: "https://api.github.com", scopes: ["repo"] });
+const response = await githubFetch("https://api.github.com/user");
+```
+
+The local Keycard agent issues the token with the developer's own zone
+session, asking them to approve each new request, so the program holds no
+credential. Nothing times out the call: the first request waits for the
+approval, so pass `signal` to bound it. `isDeclined(error)` and the other
+predicates find an `AgentError` on the `cause` chain; a code can have more
+than one cause, and the error's `message`, which comes from the agent and
+should be neutralized before it reaches a terminal, tells them apart. The
+agent caches tokens; every call sends one request to it.
+
+`resourceTransport` attaches the token only to requests to `resource`'s origin,
+which must be `https` or loopback `http` (anything else is a
+`ConfigurationError` when the transport is built). A request to any other
+origin is sent unchanged, without asking the agent. Node's global `fetch` drops
+`Authorization` on a cross-origin redirect. A replacement passed as `fetch` may
+not, so through it an unset redirect mode (or a Request's default `"follow"`)
+is sent as `"manual"`, `init.redirect: "follow"` is a `ConfigurationError`
+before the agent is asked, and an explicit `"manual"` or `"error"` is kept.
+
 ## API Overview
 
 ### JWKS Key Management
@@ -434,6 +467,14 @@ without throwing.
 | `TokenIntrospection` (type) | `@keycardai/oauth/tokenIntrospection` | Active status and, when active, the returned claims with parsed scopes |
 | `TokenIntrospectionHTTPError` | `@keycardai/oauth` | An HTTP or transport failure with a `retryable` classification |
 
+### Local Agent Token Source
+
+| Export | Import Path | Description |
+|---|---|---|
+| `AgentTokenSource` | `@keycardai/oauth/agent` | Gets a resource token from the local Keycard agent over its Unix socket. **Node.js only** |
+| `ResourceTokenSource` (type) | `@keycardai/oauth/agent` | `resourceToken(resource, { scopes, signal })`, the interface `AgentTokenSource` implements |
+| `resourceTransport` | `@keycardai/oauth/agent` | Returns a `fetch` that sets `Authorization: Bearer` from a source on requests to one resource's origin |
+
 ### Server-tier Primitives
 
 | Export | Import Path | Description |
@@ -469,6 +510,10 @@ without throwing.
 | `DeviceGrantError` | `@keycardai/oauth/errors` | Device grant failure, with `errorCode`, `errorDescription`, `status`, and `retryable` |
 | `DevicePollError` | `@keycardai/oauth/errors` | `waitForDeviceToken` stopped on a network error, 5xx, or 429; has `interval` and the original failure as `cause` |
 | `PERMANENT_ERROR_CODES`, `isPermanentErrorCode` | `@keycardai/oauth/errors` | OAuth error codes that are not retryable, except on HTTP 429 or 5xx; classifies a bare error code |
+| `NetworkError` | `@keycardai/oauth/errors` | A server could not be reached or the connection failed mid-response; `retryable` is `true`, the transport error is `cause` |
+| `AgentError` | `@keycardai/oauth/errors` | The local Keycard agent refused; `code` is the Connect code, usually one of `AgentErrorCode`, `retryable` for `resource_exhausted` and `unavailable` |
+| `AgentResponseError` | `@keycardai/oauth/errors` | The local Keycard agent answered 200 with an unusable response, including one over 1 MiB |
+| `isDeclined`, `isRateLimited`, `isPrompterUnavailable`, `isAuthorizationRequired`, `isApplicationNotFound`, `isUnavailable` | `@keycardai/oauth/errors` | Match an `AgentError` code anywhere on an error's `cause` chain |
 
 ### Utilities
 
