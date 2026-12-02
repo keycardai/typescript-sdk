@@ -8,8 +8,8 @@
     "version": "0.7.6"
   },
   "eve:eve": {
-    "run": "https://github.com/keycardai/typescript-sdk/actions/runs/46592194963",
-    "version": "1.6.0"
+    "run": "https://github.com/keycardai/typescript-sdk/actions/runs/46826376759",
+    "version": "1.6.1"
   },
   "eve:eve@latest-tag": {
     "run": "https://github.com/keycardai/typescript-sdk/actions/runs/43685425731",
