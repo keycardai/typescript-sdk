@@ -1,3 +1,6 @@
+## 0.44.0-keycardai-oauth (2026-12-02)
+- feat(oauth): get a resource token from the local Keycard agent (#351)
+
 ## 0.43.1-keycardai-oauth (2026-12-01)
 - fix(oauth): trim trailing slashes without a regex and bump vulnerable dependencies (#481)
 
