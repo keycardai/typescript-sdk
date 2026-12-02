@@ -319,6 +319,108 @@ describe("AgentTokenSource request", () => {
     expect((controller.signal.reason as Error).name).toBe("AbortError");
   });
 
+  // The abort-controller polyfill node-fetch v2 uses: no throwIfAborted() and no reason.
+  function polyfillSignal() {
+    const listeners = new Set<() => void>();
+    const signal = {
+      aborted: false,
+      addEventListener: (_type: string, listener: () => void) => void listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => void listeners.delete(listener),
+    };
+    const abort = () => {
+      signal.aborted = true;
+      for (const listener of [...listeners]) listener();
+    };
+    return { signal: signal as unknown as AbortSignal, listeners, abort };
+  }
+
+  // Node's DOMException is an Error, but not of Jest's vm realm, so match by shape.
+  function expectAbortError(error: unknown) {
+    expect(error).toMatchObject({ name: "AbortError", message: expect.any(String) });
+  }
+
+  function polyfillTransport(socketPath: string) {
+    const fetchMock = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("ok"));
+    const send = resourceTransport({
+      source: new AgentTokenSource({ socket: socketPath }),
+      resource: RESOURCE,
+      fetch: fetchMock as typeof fetch,
+    });
+    return { send, fetchMock };
+  }
+
+  it("mints with a polyfilled signal that never aborts, and removes its listener", async () => {
+    const agent = await fakeAgent();
+    const polyfill = polyfillSignal();
+
+    const token = await new AgentTokenSource({ socket: agent.socketPath }).resourceToken(RESOURCE, { signal: polyfill.signal });
+
+    expect(token.accessToken).toBe("agent-token");
+    expect(polyfill.listeners.size).toBe(0);
+  });
+
+  it("sends through a resource transport with a polyfilled signal that never aborts, and removes its listener", async () => {
+    const agent = await fakeAgent();
+    const polyfill = polyfillSignal();
+    const { send, fetchMock } = polyfillTransport(agent.socketPath);
+
+    const response = await send(RESOURCE, { signal: polyfill.signal });
+
+    expect(response.status).toBe(200);
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer agent-token");
+    expect(polyfill.listeners.size).toBe(0);
+  });
+
+  it("rejects with an Error and sends nothing when a polyfilled signal is already aborted", async () => {
+    const agent = await fakeAgent();
+    const direct = polyfillSignal();
+    const viaTransport = polyfillSignal();
+    direct.abort();
+    viaTransport.abort();
+    const { send, fetchMock } = polyfillTransport(agent.socketPath);
+
+    const errors = [
+      await rejection(new AgentTokenSource({ socket: agent.socketPath }).resourceToken(RESOURCE, { signal: direct.signal })),
+      await rejection(send(RESOURCE, { signal: viaTransport.signal })),
+    ];
+
+    for (const error of errors) expectAbortError(error);
+    expect(agent.requests).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects with an Error, not undefined, when a polyfilled signal aborts while the agent waits, and removes its listener", async () => {
+    const agent = await waitingAgent();
+    const polyfill = polyfillSignal();
+
+    const pending = rejection(
+      new AgentTokenSource({ socket: agent.socketPath }).resourceToken(RESOURCE, { signal: polyfill.signal }),
+    );
+    await agent.received;
+    polyfill.abort();
+    const error = await pending;
+
+    expectAbortError(error);
+    expect(polyfill.listeners.size).toBe(0);
+    await agent.closed;
+  });
+
+  it("rejects through a resource transport with an Error when a polyfilled signal aborts while the agent waits", async () => {
+    const agent = await waitingAgent();
+    const polyfill = polyfillSignal();
+    const { send, fetchMock } = polyfillTransport(agent.socketPath);
+
+    const pending = rejection(send(RESOURCE, { signal: polyfill.signal }));
+    await agent.received;
+    polyfill.abort();
+    const error = await pending;
+
+    expectAbortError(error);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(polyfill.listeners.size).toBe(0);
+    await agent.closed;
+  });
+
   it("rejects with the signal's reason and sends nothing when the signal is already aborted", async () => {
     const agent = await fakeAgent();
     const reason = new Error("already gone");

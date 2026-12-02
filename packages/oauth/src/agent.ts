@@ -120,7 +120,8 @@ export class AgentTokenSource implements ResourceTokenSource {
    * reached, {@link AgentError} when the agent refuses,
    * {@link AgentResponseError} for an unusable 200 response, and
    * {@link HTTPError} for any other non-200 response. Rejects with
-   * `options.signal.reason` when the signal aborts.
+   * `options.signal.reason` when the signal aborts, or an `AbortError` when
+   * the signal (an `abort-controller` polyfill, say) carries no reason.
    */
   async resourceToken(resource: string, options?: ResourceTokenOptions): Promise<TokenResponse> {
     if (!resource) {
@@ -150,7 +151,13 @@ export class AgentTokenSource implements ResourceTokenSource {
     if (this.#org) headers["Keycard-Org"] = this.#org;
     if (this.#zone) headers["Keycard-Zone"] = this.#zone;
 
-    const response = await post(socket, headers, JSON.stringify(body), options?.signal);
+    const linked = nativeSignal(options?.signal);
+    let response: AgentResponse;
+    try {
+      response = await post(socket, headers, JSON.stringify(body), linked.signal);
+    } finally {
+      linked.release();
+    }
     if (response.status !== 200) {
       throw errorFromResponse(response);
     }
@@ -275,8 +282,13 @@ export function resourceTransport(options: ResourceTransportOptions): typeof fet
       }
     }
 
-    const signal = init?.signal ?? request?.signal ?? undefined;
-    const token = await source.resourceToken(resource, { scopes, signal });
+    const linked = nativeSignal(init?.signal ?? request?.signal ?? undefined);
+    let token: TokenResponse;
+    try {
+      token = await source.resourceToken(resource, { scopes, signal: linked.signal });
+    } finally {
+      linked.release();
+    }
 
     // init.headers, when given, replaces the Request's headers, as fetch does.
     const headers = new Headers(init?.headers ?? request?.headers);
@@ -371,6 +383,26 @@ function networkError(socket: ResolvedSocket, cause: unknown): NetworkError {
     message += ". Start the daemon with `keycard agent start`, or run this program under `keycard run`.";
   }
   return new NetworkError(message, { cause });
+}
+
+// A signal from elsewhere (the abort-controller polyfill node-fetch v2 uses,
+// say) may lack throwIfAborted() and reason, so it is mirrored onto a native
+// one: an abort then always rejects with an Error, never `undefined`. Call
+// release() once the call settles so the caller's signal keeps no listener.
+function nativeSignal(signal: AbortSignal | undefined): { signal: AbortSignal | undefined; release: () => void } {
+  if (signal === undefined || signal instanceof AbortSignal) {
+    return { signal, release: () => {} };
+  }
+  const shaped: Pick<AbortSignal, "aborted" | "addEventListener" | "removeEventListener"> & { reason?: unknown } = signal;
+  const controller = new AbortController();
+  // abort(undefined) gives the native AbortError, as a missing reason should.
+  const onAbort = () => controller.abort(shaped.reason);
+  if (shaped.aborted) {
+    onAbort();
+    return { signal: controller.signal, release: () => {} };
+  }
+  shaped.addEventListener("abort", onAbort);
+  return { signal: controller.signal, release: () => shaped.removeEventListener("abort", onAbort) };
 }
 
 interface AgentResponse {
