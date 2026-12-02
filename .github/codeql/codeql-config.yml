@@ -1,0 +1,12 @@
+name: keycardai/typescript-sdk CodeQL config
+
+# Tests sit next to the source they cover (`src/*.test.ts`, `src/__tests__/`),
+# so they are excluded by file name rather than by directory. The in-process
+# Express apps they stand up account for most rate-limiting alerts and are
+# never shipped. `examples/` are demos, not published packages.
+paths-ignore:
+  - "**/*.test.ts"
+  - "**/__tests__/**"
+  - "examples/**"
+  - "**/dist/**"
+  - "**/node_modules/**"
