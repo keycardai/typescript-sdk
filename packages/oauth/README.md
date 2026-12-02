@@ -388,11 +388,14 @@ than one cause, and the error's `message`, which comes from the agent and
 should be neutralized before it reaches a terminal, tells them apart. The
 agent caches tokens; every call sends one request to it.
 
-`resourceTransport` attaches the token to whatever URL it is called with,
-without checking it against `resource`, so never call it with a URL an
-untrusted party chose. Redirects are left to the `fetch` in use: Node's global
-`fetch` drops `Authorization` on a cross-origin redirect, a replacement may
-not.
+`resourceTransport` attaches the token only to requests to `resource`'s origin,
+which must be `https` or loopback `http` (anything else is a
+`ConfigurationError` when the transport is built). A request to any other
+origin is sent unchanged, without asking the agent. Node's global `fetch` drops
+`Authorization` on a cross-origin redirect. A replacement passed as `fetch` may
+not, so through it an unset redirect mode (or a Request's default `"follow"`)
+is sent as `"manual"`, `init.redirect: "follow"` is a `ConfigurationError`
+before the agent is asked, and an explicit `"manual"` or `"error"` is kept.
 
 ## API Overview
 
@@ -470,7 +473,7 @@ not.
 |---|---|---|
 | `AgentTokenSource` | `@keycardai/oauth/agent` | Gets a resource token from the local Keycard agent over its Unix socket. **Node.js only** |
 | `ResourceTokenSource` (type) | `@keycardai/oauth/agent` | `resourceToken(resource, { scopes, signal })`, the interface `AgentTokenSource` implements |
-| `resourceTransport` | `@keycardai/oauth/agent` | Returns a `fetch` that sets `Authorization: Bearer` from a source for one resource |
+| `resourceTransport` | `@keycardai/oauth/agent` | Returns a `fetch` that sets `Authorization: Bearer` from a source on requests to one resource's origin |
 
 ### Server-tier Primitives
 
