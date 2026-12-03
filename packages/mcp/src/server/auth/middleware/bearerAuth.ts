@@ -14,17 +14,84 @@ export interface AuthenticatedRequest extends Request {
 
 function withBoundResource(authInfo: AuthInfo, identifier: string): AuthInfo {
   const inspectCustom = Symbol.for("nodejs.util.inspect.custom");
-  const descriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(authInfo);
-  const { resource: _resource, [inspectCustom]: _inspect, ...fields } = descriptors;
-  const bound: AuthInfo = Object.create(Object.getPrototypeOf(authInfo), fields);
-  Object.defineProperty(bound, "resource", { value: toResourceUrl(identifier), enumerable: true });
-  const result = new Proxy(bound, {
-    get(target, property) {
-      if (property === "resource" || property === inspectCustom) return Reflect.get(target, property);
-      return Reflect.get(authInfo, property);
-    },
+  const proto = Object.getPrototypeOf(authInfo);
+  const bound: AuthInfo = Object.create(proto);
+
+  // Forward inherited accessors (such as getters backed by #private fields on a
+  // custom verifier's AuthInfo class) to authInfo so reads on the copy do not
+  // fail private-field brand checks.
+  for (let current = proto; current && current !== Object.prototype; current = Object.getPrototypeOf(current)) {
+    for (const key of Reflect.ownKeys(current)) {
+      if (
+        key === "constructor" ||
+        key === "resource" ||
+        key === inspectCustom ||
+        Object.prototype.hasOwnProperty.call(bound, key)
+      ) {
+        continue;
+      }
+      const desc = Object.getOwnPropertyDescriptor(current, key);
+      if (desc && (desc.get || desc.set)) {
+        Object.defineProperty(bound, key, {
+          enumerable: desc.enumerable,
+          configurable: true,
+          get: desc.get ? () => desc.get!.call(authInfo) : undefined,
+          set: desc.set
+            ? (value: unknown) => {
+                Object.defineProperty(bound, key, {
+                  value,
+                  writable: true,
+                  enumerable: desc.enumerable,
+                  configurable: true,
+                });
+              }
+            : undefined,
+        });
+      }
+    }
+  }
+
+  // Copy own properties onto the bound object. Data properties are writable on
+  // the copy so later middleware can attach or update fields (e.g. req.auth.extra)
+  // even when authInfo is frozen, without mutating authInfo.
+  for (const key of Reflect.ownKeys(authInfo)) {
+    if (key === "resource" || key === inspectCustom) continue;
+    const desc = Object.getOwnPropertyDescriptor(authInfo, key);
+    if (!desc) continue;
+    if (desc.get || desc.set) {
+      Object.defineProperty(bound, key, {
+        enumerable: desc.enumerable,
+        configurable: true,
+        get: desc.get ? () => desc.get!.call(authInfo) : undefined,
+        set: desc.set
+          ? (value: unknown) => {
+              Object.defineProperty(bound, key, {
+                value,
+                writable: true,
+                enumerable: desc.enumerable,
+                configurable: true,
+              });
+            }
+          : undefined,
+      });
+    } else {
+      Object.defineProperty(bound, key, {
+        value: desc.value,
+        writable: true,
+        enumerable: desc.enumerable,
+        configurable: true,
+      });
+    }
+  }
+
+  Object.defineProperty(bound, "resource", {
+    value: toResourceUrl(identifier),
+    writable: true,
+    enumerable: true,
+    configurable: true,
   });
-  return omitWhenPrinted(result, "AuthInfo", ["token"]);
+
+  return omitWhenPrinted(bound, "AuthInfo", ["token"]);
 }
 
 export type BearerAuthMiddlewareOptions = ResourceBindingOptions & {
