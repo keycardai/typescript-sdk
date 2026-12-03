@@ -656,14 +656,15 @@ describe('device authorization grant', () => {
 
   describe('pollDeviceToken', () => {
     it.each([
-      ['openid offline_access', ['openid', 'offline_access']],
-      ['openid', ['openid']],
-    ])('row 40: polling reports granted scope %s, independently of refresh token', async (scope, expected) => {
-      mockFetch({ polls: [json(200, { ...TOKEN_BODY, scope })] });
+      { name: 'offline scope with a refresh token', scope: 'openid offline_access', refreshToken: 'refresh-1', expected: ['openid', 'offline_access'] },
+      { name: 'foreground scope with a refresh token', scope: 'openid', refreshToken: 'refresh-1', expected: ['openid'] },
+      { name: 'offline scope without a refresh token', scope: 'openid offline_access', refreshToken: undefined, expected: ['openid', 'offline_access'] },
+    ])('row 40: polling reports $name', async ({ scope, refreshToken, expected }) => {
+      mockFetch({ polls: [json(200, { ...TOKEN_BODY, scope, refresh_token: refreshToken })] });
 
       const result = await pollDeviceToken(ISSUER, { clientId: 'c', authorization: authorization(), metadata: METADATA });
 
-      expect(result.refreshToken).toBe('refresh-1');
+      expect(result.refreshToken).toBe(refreshToken);
       expect(result.scope).toEqual(expected);
     });
 
