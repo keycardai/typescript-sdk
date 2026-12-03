@@ -1,3 +1,6 @@
+## 2.2.1-keycardai-mcp (2026-12-03)
+- fix(mcp): keep writes to req.auth when a resource is bound (#490)
+
 ## 2.2.0-keycardai-mcp (2026-11-26)
 
 ## 2.1.2-keycardai-mcp (2026-11-26)
