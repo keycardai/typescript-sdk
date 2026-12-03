@@ -459,6 +459,22 @@ describe('TokenVerifier', () => {
       await expect(verifier.verifyToken(token)).resolves.toBeNull();
     });
 
+    it('returns null for a kid that names an AKP key in the set (jwks-caching row 22)', async () => {
+      const mixed = { keys: [...PUBLIC_JWKS.keys, { kty: 'AKP', alg: 'ML-DSA-44', kid: 'pq-key-1', pub: 'A'.repeat(1750) }] };
+      stubZone((url) => (url === DISCOVERY_URL ? json(metadata) : json(mixed)));
+      const verifier = new TokenVerifier({
+        issuer: ISSUER,
+        audience: 'https://api.example.com',
+        keyring: new JWKSOAuthKeyring(),
+      });
+      const now = Math.floor(Date.now() / 1000);
+      const claims = { iss: ISSUER, sub: 'user-1', aud: 'https://api.example.com', client_id: 'c1', iat: now, exp: now + 3600 };
+      const akpToken = await signWith(claims, await importPrivateKey(), 'pq-key-1');
+      await expect(verifier.verifyToken(akpToken)).resolves.toBeNull();
+      // An RS256 token from the same set still verifies (row 21).
+      await expect(verifier.verifyToken(await validToken())).resolves.not.toBeNull();
+    });
+
     it('returns null for a bad signature against loaded keys', async () => {
       stubZone((url) => (url === DISCOVERY_URL ? json(metadata) : json(PUBLIC_JWKS)));
       const verifier = new TokenVerifier({

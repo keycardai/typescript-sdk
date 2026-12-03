@@ -519,4 +519,80 @@ describe('JWKSOAuthKeyring', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('key sets with entries the keyring cannot use (jwks-caching rows 21 to 23)', () => {
+    // An ML-DSA-44 public key (RFC 9964 AKP); the keyring never decodes `pub`.
+    const AKP_KID = 'pq-key-1';
+    const AKP_PUBLIC_JWK = { kty: 'AKP', alg: 'ML-DSA-44', kid: AKP_KID, use: 'sig', pub: 'A'.repeat(1750) };
+
+    function jwksResponse(keys: unknown[]): Response {
+      return new Response(JSON.stringify({ keys }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    it('row 21: an AKP key next to the RSA key does not fail the fetch', async () => {
+      setupMocks();
+      mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
+      const keyring = new JWKSOAuthKeyring();
+
+      const key = await keyring.key(TEST_ISSUER, TEST_KID);
+      expect(key.algorithm.name).toBe('RSASSA-PKCS1-v1_5');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('row 22: a kid that names the AKP key is key-not-found, not a fetch error', async () => {
+      setupMocks();
+      mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
+      const keyring = new JWKSOAuthKeyring();
+
+      const lookup = keyring.key(TEST_ISSUER, AKP_KID);
+      await expect(lookup).rejects.toBeInstanceOf(JWKSKeyNotFoundError);
+      await expect(lookup).rejects.not.toBeInstanceOf(JWKSFetchError);
+      // The set stays cached: the RSA kid resolves with no further fetch.
+      await expect(keyring.key(TEST_ISSUER, TEST_KID)).resolves.toBeDefined();
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('row 23: unregistered, OKP, EC and malformed entries are skipped', async () => {
+      setupMocks();
+      const entries = [
+        { kty: 'XYZ', kid: 'xyz' },
+        { kty: 'OKP', crv: 'Ed25519', kid: 'okp', x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo' },
+        { kty: 'EC', crv: 'P-256', kid: 'ec', x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU', y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0' },
+        { kty: 'RSA', kid: 'no-n', e: 'AQAB' },
+        { ...RSA_PUBLIC_JWK, kid: 'rs512', alg: 'RS512' },
+        { ...RSA_PUBLIC_JWK, kid: 'enc', use: 'enc' },
+        { ...RSA_PUBLIC_JWK, kid: 'n-not-string', n: 42 },
+        'not an object',
+        RSA_PUBLIC_JWK,
+      ];
+      mockFetch.mockResolvedValue(jwksResponse(entries));
+      const keyring = new JWKSOAuthKeyring();
+
+      await expect(keyring.key(TEST_ISSUER, TEST_KID)).resolves.toBeDefined();
+      for (const kid of ['xyz', 'okp', 'ec', 'no-n', 'rs512', 'enc', 'n-not-string']) {
+        await expect(keyring.key(TEST_ISSUER, kid)).rejects.toBeInstanceOf(JWKSKeyNotFoundError);
+      }
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('finds a usable entry when an unusable entry shares its kid', async () => {
+      setupMocks();
+      mockFetch.mockResolvedValue(jwksResponse([{ ...AKP_PUBLIC_JWK, kid: TEST_KID }, RSA_PUBLIC_JWK]));
+      const keyring = new JWKSOAuthKeyring();
+
+      await expect(keyring.key(TEST_ISSUER, TEST_KID)).resolves.toBeDefined();
+    });
+
+    it('still fails the fetch for a document without a keys array', async () => {
+      setupMocks();
+      mockFetch.mockResolvedValue(new Response(JSON.stringify({ key: [RSA_PUBLIC_JWK] })));
+      const keyring = new JWKSOAuthKeyring();
+
+      await expect(keyring.key(TEST_ISSUER, TEST_KID))
+        .rejects.toMatchObject({ name: 'JWKSFetchError', retryable: false });
+    });
+  });
 });
