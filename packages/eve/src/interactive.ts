@@ -89,6 +89,8 @@ export interface AuthorizedGrant {
   readonly resources: readonly string[];
   readonly scopes: readonly string[];
   readonly subject?: string;
+  /** Whether the sign-in token response granted offline access. */
+  readonly background?: boolean;
 }
 
 /**
@@ -235,6 +237,8 @@ export interface KeycardInteractiveOptions {
    * grant must cover to serve this connection.
    */
   requestScopes?: string | readonly string[];
+  /** Requests background access at sign-in and requires a background grant. Defaults to false. */
+  background?: boolean;
   /**
    * Extra resources authorized alongside `resource`. The resulting grant
    * serves every connection whose resource it covers.
@@ -414,6 +418,7 @@ export function interactive(
   const clientName = options.clientName ?? connectionName;
   const resources = [options.resource, ...(options.additionalResources ?? [])];
   const scopes = splitScopes(options.requestScopes);
+  const background = options.background === true;
 
   if (options.prompt !== undefined && options.prompt !== "login") {
     throw new AuthProviderConfigurationError(
@@ -527,14 +532,17 @@ export function interactive(
    * The client this attempt runs as: the configured one, or a fresh public
    * client whose single redirect URI is this attempt's callback.
    */
-  const clientForAttempt = async (callbackUrl: string): Promise<string> => {
+  const clientForAttempt = async (
+    callbackUrl: string,
+    attemptScopes: readonly string[],
+  ): Promise<string> => {
     if (staticClientId) return staticClientId;
     let registered: RegisteredClient;
     try {
       registered = await flow.register!({
         redirectUri: callbackUrl,
         clientName,
-        ...(authScopes.length > 0 ? { scopes: authScopes } : {}),
+        ...(attemptScopes.length > 0 ? { scopes: attemptScopes } : {}),
       });
     } catch (cause) {
       throw new AuthorizationFailedError(connectionName, {
@@ -586,6 +594,7 @@ export function interactive(
   const refreshGrant = async (
     principal: string,
     grant: AuthorizedGrant & { refreshToken: string },
+    serves: (candidate: AuthorizedGrant) => boolean,
   ): Promise<AuthorizedGrant> => {
     let response: TokenResponse;
     try {
@@ -610,10 +619,16 @@ export function interactive(
         const current = (await tokens.list(principal)).find(
           (candidate) => candidate.id === grant.id,
         );
-        if (current && current.refreshToken !== grant.refreshToken) {
-          return current;
+        if (
+          current &&
+          (current.refreshToken !== grant.refreshToken ||
+            current.subject !== grant.subject ||
+            current.clientId !== grant.clientId)
+        ) {
+          if (serves(current) && !expired(current, Date.now())) return current;
+        } else {
+          await tokens.remove(principal, grant.id);
         }
-        await tokens.remove(principal, grant.id);
         throw new AuthorizationRequiredError(connectionName, {
           message:
             `Connection "${connectionName}" requires authorization: the zone refused to ` +
@@ -639,6 +654,7 @@ export function interactive(
       // A refresh continues the same grant (RFC 6749 section 6), so the
       // verified subject carries over without another UserInfo call.
       ...(grant.subject !== undefined ? { subject: grant.subject } : {}),
+      ...(grant.background !== undefined ? { background: grant.background } : {}),
     });
     await tokens.put(principal, rotated);
     return rotated;
@@ -662,13 +678,11 @@ export function interactive(
       // With a check, a grant is covered only when it was verified as the
       // user this principal must be; no expected value covers no grant, so
       // the turn parks and startAuthorization reports why.
-      const served = expectedSubject
-        ? (grant: AuthorizedGrant): boolean =>
-            covers(grant) &&
-            expected !== undefined &&
-            grant.subject === expected
-        : covers;
-      const held = (await tokens.list(key)).filter(served);
+      const serves = (grant: AuthorizedGrant): boolean =>
+        covers(grant) &&
+        (!expectedSubject || (expected !== undefined && grant.subject === expected)) &&
+        (!background || grant.background === true);
+      const held = (await tokens.list(key)).filter(serves);
       // A grant is usable while its access token is live or while it holds a
       // refresh token that can mint a new one; an expired grant with no refresh
       // token is dead.
@@ -680,10 +694,11 @@ export function interactive(
         throw new AuthorizationRequiredError(connectionName);
       }
       if (nearExpiry(grant, now) && grant.refreshToken && flow.refresh) {
-        grant = await refreshGrant(key, {
-          ...grant,
-          refreshToken: grant.refreshToken,
-        });
+        grant = await refreshGrant(
+          key,
+          { ...grant, refreshToken: grant.refreshToken },
+          serves,
+        );
       } else if (expired(grant, now)) {
         // Expired, and this flow cannot refresh it.
         await tokens.remove(key, grant.id);
@@ -693,11 +708,28 @@ export function interactive(
     },
     async startAuthorization({ principal, callbackUrl }) {
       requireUser(principal, connectionName);
+      let expected: string | undefined;
       if (expectedSubject) {
-        const expected = await resolveExpectedSubject(principal, "start");
+        expected = await resolveExpectedSubject(principal, "start");
         if (expected === undefined) throw noExpectedSubject();
       }
-      const attemptClientId = await clientForAttempt(callbackUrl);
+      let replacing: AuthorizedGrant | undefined;
+      if (background) {
+        const candidates = (await tokens.list(storeKey(principal))).filter(
+          (grant) =>
+            grant.subject === expected &&
+            (!staticClientId || grant.clientId === staticClientId) &&
+            grant.resources.some((resource) => resources.includes(resource)),
+        );
+        replacing = candidates.find(covers) ?? candidates[0];
+      }
+      const attemptResources = replacing
+        ? [...new Set([...replacing.resources, ...resources])]
+        : resources;
+      const attemptScopes = background
+        ? [...new Set([...(replacing?.scopes ?? []), ...authScopes, "offline_access"])]
+        : authScopes;
+      const attemptClientId = await clientForAttempt(callbackUrl, attemptScopes);
       // Confidential path: the Application's registered redirect URI is the
       // stable route on this deployment's origin, and `state` carries the
       // attempt callback URL so the route can forward there.
@@ -707,8 +739,8 @@ export function interactive(
       const redirect = await flow.begin({
         clientId: attemptClientId,
         redirectUri,
-        resources,
-        ...(authScopes.length > 0 ? { scopes: authScopes } : {}),
+        resources: attemptResources,
+        ...(attemptScopes.length > 0 ? { scopes: attemptScopes } : {}),
       });
       let url = redirect.url;
       let state = redirect.state;
@@ -732,6 +764,7 @@ export function interactive(
             resources: redirect.resources,
             callbackUrl: redirectUri,
             clientId: attemptClientId,
+            ...(replacing ? { replacementGrantId: replacing.id } : {}),
           },
           "KeycardResumeState",
           ["codeVerifier"],
@@ -776,6 +809,15 @@ export function interactive(
         });
       }
 
+      const approved = response.scope?.includes("offline_access") === true;
+      if (background && !approved) {
+        throw new AuthorizationFailedError(connectionName, {
+          message: "Background access was not granted.",
+          reason: FailureReason.BACKGROUND_ACCESS_NOT_GRANTED,
+          retryable: false,
+        });
+      }
+
       let subject: string | undefined;
       if (expectedSubject) {
         // Resolved again rather than read from the resume state, so the
@@ -785,14 +827,26 @@ export function interactive(
         subject = await verifySignedInUser(response.accessToken, expected);
       }
 
+      const key = storeKey(principal);
+      const replacement = background && typeof resume.replacementGrantId === "string"
+        ? (await tokens.list(key)).find((stored) => stored.id === resume.replacementGrantId)
+        : undefined;
+      const grantedResources = resume.resources.length > 0 ? resume.resources : resources;
+      const replaces =
+        replacement &&
+        replacement.subject === subject &&
+        (!staticClientId || replacement.clientId === clientId) &&
+        replacement.resources.every((resource) => grantedResources.includes(resource)) &&
+        replacement.scopes.every((scope) => response.scope?.includes(scope));
       const grant = grantFromResponse(response, {
-        id: crypto.randomUUID(),
+        id: replaces ? replacement.id : crypto.randomUUID(),
         clientId,
-        resources: resume.resources.length > 0 ? resume.resources : resources,
+        resources: grantedResources,
         scopes: authScopes,
+        background: approved,
         ...(subject !== undefined ? { subject } : {}),
       });
-      await tokens.put(storeKey(principal), grant);
+      await tokens.put(key, grant);
       return toTokenResult(grant);
     },
     /**
@@ -926,6 +980,7 @@ function grantFromResponse(
     scopes: readonly string[];
     refreshToken?: string;
     subject?: string;
+    background?: boolean;
   },
 ): AuthorizedGrant {
   const expiry = expiresAt(response.expiresIn);
@@ -939,6 +994,7 @@ function grantFromResponse(
     resources: [...issued.resources],
     scopes: response.scope ? splitScopes(response.scope) : [...issued.scopes],
     ...(issued.subject !== undefined ? { subject: issued.subject } : {}),
+    ...(issued.background !== undefined ? { background: issued.background } : {}),
   };
   return omitWhenPrinted(grant, "AuthorizedGrant", ["accessToken", "refreshToken"]);
 }
