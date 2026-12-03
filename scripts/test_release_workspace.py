@@ -2,9 +2,10 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError, URLError
 
-from release_workspace import execute_release, main, plan_releases, prepare_release
+from release_workspace import execute_release, main, plan_releases, prepare_release, wait_for_publish
 
 
 OAUTH = "@keycardai/oauth"
@@ -146,3 +147,36 @@ class ReleasePlanTests(unittest.TestCase):
             release = prepare_release(plan, self.packages, set())
         self.assertEqual(release["package_name"], "keycardai-oauth")
         wait.assert_not_called()
+
+
+class PublishWaitTests(unittest.TestCase):
+    def test_retries_missing_and_transient_registry_failures(self):
+        url = "https://registry.npmjs.org/@keycardai/oauth/0.44.0"
+        responses = [
+            HTTPError(url, 404, "Not Found", {}, None),
+            HTTPError(url, 503, "Service Unavailable", {}, None),
+            URLError("Temporary failure"),
+            TimeoutError(),
+            MagicMock(),
+        ]
+        with (
+            patch("release_workspace.urllib.request.urlopen", side_effect=responses) as request,
+            patch("release_workspace.time.sleep") as sleep,
+        ):
+            wait_for_publish(OAUTH, "0.44.0")
+
+        self.assertEqual(request.call_count, 5)
+        request.assert_called_with(url, timeout=10)
+        self.assertEqual(sleep.call_count, 4)
+
+    def test_registry_errors_stop_at_deadline(self):
+        with (
+            patch("release_workspace.urllib.request.urlopen", side_effect=URLError("Unavailable")) as request,
+            patch("release_workspace.time.monotonic", side_effect=[0, 0, 1, 5]),
+            patch("release_workspace.time.sleep") as sleep,
+            self.assertRaisesRegex(RuntimeError, "did not appear on npm"),
+        ):
+            wait_for_publish(OAUTH, "0.44.0", timeout=5)
+
+        request.assert_called_once_with("https://registry.npmjs.org/@keycardai/oauth/0.44.0", timeout=5)
+        sleep.assert_called_once_with(4)

@@ -6,13 +6,14 @@ import json
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 from contextlib import redirect_stdout
 from functools import partial
 from pathlib import Path
 
 from bump_package import bump_package, get_configured_version, pull_branch
 from changelog import discover_workspace_packages, run_command
-from check_sibling_floors import on_npm
 
 
 LEGACY_PACKAGES = {"keycardai-mcp", "keycardai-sdk"}
@@ -160,11 +161,17 @@ def next_version(package, tags, increment="auto"):
 
 def wait_for_publish(name, version, timeout=900):
     deadline = time.monotonic() + timeout
-    while not on_npm(name, version):
-        if time.monotonic() >= deadline:
-            raise RuntimeError(f"{name}@{version} did not appear on npm; check the npm publish workflow")
+    url = f"https://registry.npmjs.org/{name}/{version}"
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            with urllib.request.urlopen(url, timeout=min(10, remaining)):
+                return
+        except (urllib.error.URLError, TimeoutError):
+            pass
         print(f"Waiting for {name}@{version} on npm...", flush=True)
-        time.sleep(15)
+        if (remaining := deadline - time.monotonic()) > 0:
+            time.sleep(min(15, remaining))
+    raise RuntimeError(f"{name}@{version} did not appear on npm; check the npm publish workflow")
 
 
 def prepare_release(releases, packages, tags):
