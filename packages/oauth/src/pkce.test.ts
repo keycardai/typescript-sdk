@@ -3,6 +3,7 @@ import {
   generateCodeVerifier,
   generateCodeChallenge,
   generatePkcePair,
+  buildAuthorizeUrl,
   exchangeAuthorizationCode,
   authenticate,
 } from './pkce.js';
@@ -108,6 +109,27 @@ describe('exchangeAuthorizationCode', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+  });
+
+  it.each([
+    { scope: 'openid offline_access', refreshToken: undefined, expected: ['openid', 'offline_access'] },
+    { scope: 'openid', refreshToken: 'rt', expected: ['openid'] },
+    { scope: undefined, refreshToken: 'rt', expected: undefined },
+  ])('row 36: the code exchange reports only response scope ($scope)', async ({ scope, refreshToken, expected }) => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () =>
+        jsonResponse(200, { access_token: 'at', scope, refresh_token: refreshToken }),
+      );
+
+    const result = await exchangeAuthorizationCode(ISSUER, 'auth-code', {
+      codeVerifier: 'verifier',
+      redirectUri: 'http://localhost:8765/callback',
+      clientId: 'my-client',
+    });
+
+    expect(result.refreshToken).toBe(refreshToken);
+    expect(result.scope).toEqual(expected);
   });
 
   it('returns a TokenResponse on success', async () => {
@@ -326,6 +348,30 @@ describe('authenticate', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+  });
+
+  it.each([
+    { query: '', scopes: ['openid', 'offline_access'], expected: ['openid offline_access'] },
+    { query: '?scope=openid%20offline_access', scopes: ['openid'], expected: ['openid'] },
+    { query: '', expected: [] },
+    { query: '?scope=openid%20offline_access', expected: ['openid offline_access'] },
+  ])('row 36: authorize and authenticate use only the intended scopes ($query, $scopes)', async ({ query, scopes, expected }) => {
+    const endpoint = `${ISSUER}/authorize${query}`;
+    const clientId = 'my-client';
+    const redirectUri = 'http://localhost:8765/callback';
+    const directUrl = buildAuthorizeUrl(endpoint, { clientId, redirectUri, codeChallenge: 'challenge', scope: scopes?.join(' ') });
+    fetchMock.mockImplementationOnce(async () => metadataResponse({ authorization_endpoint: endpoint }));
+    const browserStopped = new Error('browser stopped before callback');
+    const openBrowser = jest.fn((_url: string) => { throw browserStopped; });
+
+    await expect(authenticate(ISSUER, {
+      clientId, redirectUri, openBrowser, ...(scopes === undefined ? {} : { scopes }),
+    })).rejects.toBe(browserStopped);
+
+    expect(openBrowser).toHaveBeenCalledTimes(1);
+    for (const url of [directUrl, openBrowser.mock.calls[0][0]]) {
+      expect(new URL(url).searchParams.getAll('scope')).toEqual(expected);
+    }
   });
 
   it('resolves when the loopback server receives a valid authorization code', async () => {

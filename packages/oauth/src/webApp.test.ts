@@ -50,6 +50,22 @@ describe('web-app flow', () => {
   });
 
   describe('beginAuthorization', () => {
+    it.each([
+      { query: '', scopes: ['openid', 'offline_access'], expected: ['openid offline_access'] },
+      { query: '?scope=openid%20offline_access', scopes: ['openid'], expected: ['openid'] },
+      { query: '', expected: [] },
+      { query: '?scope=openid%20offline_access', expected: ['openid offline_access'] },
+    ])('row 36: web-app begin sends or preserves scope ($query, $scopes)', async ({ query, scopes, expected }) => {
+      const flow = await beginAuthorization(ISSUER, {
+        clientId: 'client-123',
+        redirectUri: REDIRECT_URI,
+        metadata: { ...METADATA, authorization_endpoint: AUTHORIZE_ENDPOINT + query },
+        ...(scopes === undefined ? {} : { scopes }),
+      });
+
+      expect(new URL(flow.url).searchParams.getAll('scope')).toEqual(expected);
+    });
+
     it('throws ConfigurationError before any request when the metadata has no authorization_endpoint', async () => {
       const calls = mockFetch(() => jsonResponse(200, METADATA));
 
@@ -420,6 +436,44 @@ describe('web-app flow', () => {
   });
 
   describe('refreshAuthorization', () => {
+    it.each([
+      { scopes: ['offline_access'], priorScope: 'openid', expected: ['offline_access'] },
+      { scopes: ['openid', 'offline_access'], priorScope: 'offline_access', expected: ['openid offline_access'] },
+      { scopes: [], priorScope: 'offline_access', expected: [] },
+      { priorScope: 'offline_access', expected: [] },
+    ])('row 37: refresh succeeds without inferring an omitted scope ($scopes)', async ({ scopes, priorScope, expected }) => {
+      const calls = mockFetch((_url, init) => {
+        const body = new URLSearchParams(String(init?.body));
+        return body.get('grant_type') === 'authorization_code'
+          ? jsonResponse(200, { access_token: 'at', refresh_token: 'rt', scope: priorScope })
+          : jsonResponse(200, { access_token: 'renewed', refresh_token: 'rotated' });
+      });
+      const grant = await completeAuthorization(ISSUER, {
+        metadata: METADATA,
+        clientId: 'client-123',
+        redirectUri: REDIRECT_URI,
+        codeVerifier: 'verifier',
+        state: 'stored-state',
+        callbackParams: { code: 'auth-code', state: 'stored-state' },
+      });
+      expect(grant.scope).toEqual([priorScope]);
+
+      const result = await refreshAuthorization(ISSUER, {
+        metadata: METADATA,
+        clientId: 'client-123',
+        refreshToken: grant.refreshToken!,
+        ...(scopes === undefined ? {} : { scopes }),
+      });
+
+      expect(calls).toHaveLength(2);
+      const body = new URLSearchParams(String(calls[1].init?.body));
+      expect(body.get('grant_type')).toBe('refresh_token');
+      expect(body.getAll('scope')).toEqual(expected);
+      expect(result.accessToken).toBe('renewed');
+      expect(result.refreshToken).toBe('rotated');
+      expect(result.scope).toBeUndefined();
+    });
+
     it('posts grant_type=refresh_token and returns the rotated pair', async () => {
       const calls = mockFetch(() =>
         jsonResponse(200, {
