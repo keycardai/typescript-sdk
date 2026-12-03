@@ -218,6 +218,22 @@ def get_modified_files() -> list[str]:
     return [line for line in stdout.splitlines() if line]
 
 
+def add_dependency_changelog(package_dir: str, tag: str, dependency_bumps: dict[str, str]) -> str:
+    path = Path(package_dir) / "CHANGELOG.md"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        heading = line.strip().split(" (", 1)[0]
+        if heading == f"## {tag}":
+            notes = [
+                f"- Released for the dependency bump: `{name}` to `{specifier}`.\n"
+                for name, specifier in sorted(dependency_bumps.items())
+            ]
+            lines[index + 1:index + 1] = ["\n", *notes]
+            path.write_text("".join(lines), encoding="utf-8")
+            return path.as_posix()
+    raise ValueError(f"Commitizen did not generate the {tag} changelog section")
+
+
 def bump_branch_name(target_branch: str, package_name: str, version: str) -> str:
     """Return a release-line-specific bump branch name.
 
@@ -844,6 +860,7 @@ def bump_package(
     package_dir: str,
     target_branch: str = "main",
     increment: str | None = None,
+    dependency_bumps: dict[str, str] | None = None,
 ) -> bool:
     print(f"Starting version bump for {package_name} on {target_branch}...")
 
@@ -870,6 +887,10 @@ def bump_package(
     parent_sha = get_branch_sha(target_branch)
 
     modified = get_modified_files()
+    if dependency_bumps:
+        changelog = add_dependency_changelog(package_dir, tag, dependency_bumps)
+        if changelog not in modified:
+            modified.append(changelog)
     if not modified:
         print("cz bump produced no file changes; nothing to commit.")
         return False

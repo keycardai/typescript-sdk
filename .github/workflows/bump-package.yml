@@ -3,24 +3,11 @@ name: Bump Package Version
 on:
   workflow_call:
     inputs:
-      package_name:
-        required: true
-        type: string
-        description: "Name of the package to bump (e.g., keycardai-oauth)"
-      package_dir:
-        required: true
-        type: string
-        description: "Directory of the package (e.g., packages/oauth)"
       target_branch:
         required: false
         type: string
         default: main
         description: "Branch that receives the bump PR"
-      increment:
-        required: false
-        type: string
-        default: auto
-        description: "Optional forced increment: major, minor, or patch"
   workflow_dispatch:
     inputs:
       package_name:
@@ -71,12 +58,16 @@ jobs:
       - name: Install commitizen
         run: pip install commitizen==4.19.2
 
-      - name: Bump version for ${{ inputs.package_name }}
+      - name: Plan and bump workspace releases
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          PACKAGE_NAME: ${{ inputs.package_name }}
+          PACKAGE_DIR: ${{ inputs.package_dir }}
+          INCREMENT: ${{ inputs.increment }}
         run: |
-          ARGS=(--target-branch "${{ inputs.target_branch }}")
-          if [[ "${{ inputs.increment }}" != "auto" ]]; then
-            ARGS+=(--increment "${{ inputs.increment }}")
+          ARGS=(--target-branch "$TARGET_BRANCH")
+          if [[ -n "$PACKAGE_NAME" ]]; then
+            ARGS+=(--package-name "$PACKAGE_NAME" --package-dir "$PACKAGE_DIR" --increment "$INCREMENT")
           fi
-          python scripts/bump_package.py "${{ inputs.package_name }}" "${{ inputs.package_dir }}" "${ARGS[@]}"
+          python scripts/release_workspace.py "${ARGS[@]}"

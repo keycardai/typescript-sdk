@@ -14,46 +14,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  detect-changes:
-    runs-on: ubuntu-latest
-    outputs:
-      changed-packages: ${{ steps.changes.outputs.changed-packages }}
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-
-      - name: Setup Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: "3.12"
-
-      - name: Install commitizen
-        run: pip install commitizen==4.19.2
-
-      - name: Detect package changes
-        id: changes
-        run: |
-          PACKAGES=$(python scripts/changelog.py changes --output-format github)
-          if [[ "${{ github.ref_name }}" == "release/mcp-v1" ]]; then
-            PACKAGES=$(jq -c '[.[] | select(.package_name == "keycardai-mcp" or .package_name == "keycardai-sdk")]' <<< "$PACKAGES")
-          fi
-          echo "changed-packages=$PACKAGES" >> $GITHUB_OUTPUT
-
   bump-packages:
-    if: needs.detect-changes.outputs.changed-packages != '[]' && !startsWith(github.event.head_commit.message, 'bump:')
-    needs: detect-changes
+    if: ${{ !startsWith(github.event.head_commit.message, 'bump:') }}
     permissions:
       contents: write
       pull-requests: write
-    strategy:
-      matrix:
-        package: ${{ fromJson(needs.detect-changes.outputs.changed-packages) }}
-      max-parallel: 1
     uses: ./.github/workflows/bump-package.yml
     with:
-      package_name: ${{ matrix.package.package_name }}
-      package_dir: ${{ matrix.package.package_dir }}
       target_branch: ${{ github.ref_name }}
     secrets: inherit

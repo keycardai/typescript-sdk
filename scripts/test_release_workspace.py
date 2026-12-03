@@ -1,0 +1,108 @@
+import unittest
+from unittest.mock import Mock, call, patch
+
+from release_workspace import execute_releases, plan_releases
+
+
+OAUTH = "@keycardai/oauth"
+MCP = "@keycardai/mcp"
+EXPRESS = "@keycardai/express"
+CLOUDFLARE = "@keycardai/cloudflare"
+A2A = "@keycardai/a2a"
+UNRELATED = "@keycardai/unrelated"
+
+
+def package(name, version, dependencies=None):
+    scope = name.split("/")[-1]
+    return {
+        "package_name": f"keycardai-{scope}",
+        "package_dir": f"packages/{scope}",
+        "version": version,
+        "dependencies": dependencies or {},
+    }
+
+
+class ReleasePlanTests(unittest.TestCase):
+    def setUp(self):
+        self.packages = {
+            OAUTH: package(OAUTH, "0.43.1"),
+            EXPRESS: package(EXPRESS, "0.12.1", {OAUTH: "^"}),
+            CLOUDFLARE: package(CLOUDFLARE, "0.7.0", {OAUTH: "^"}),
+            A2A: package(A2A, "0.7.0", {OAUTH: "^", EXPRESS: "^"}),
+            UNRELATED: package(UNRELATED, "1.0.0"),
+        }
+        self.previous = {
+            EXPRESS: {OAUTH: ("^", "0.43.1")},
+            CLOUDFLARE: {OAUTH: ("^", "0.43.0")},
+            A2A: {OAUTH: ("^", "0.43.0"), EXPRESS: ("^", "0.12.0")},
+        }
+
+    def plan(self, versions):
+        return {
+            release["package_name"]: release
+            for release in plan_releases(self.packages, self.previous, versions)
+        }
+
+    def test_oauth_zero_major_minor_releases_dependents(self):
+        plan = self.plan({OAUTH: "0.44.0"})
+        for dependent in ("cloudflare", "express", "a2a"):
+            release = plan[f"keycardai-{dependent}"]
+            self.assertEqual(release["increment"], "patch")
+            self.assertEqual(release["dependency_bumps"], {OAUTH: "^0.44.0"})
+        self.assertLess(list(plan).index("keycardai-oauth"), list(plan).index("keycardai-express"))
+        self.assertLess(list(plan).index("keycardai-express"), list(plan).index("keycardai-a2a"))
+
+    def test_oauth_patch_does_not_release_caret_dependents(self):
+        self.assertEqual(list(self.plan({OAUTH: "0.43.2"})), ["keycardai-oauth"])
+
+    def test_chain_releases_only_when_each_edge_leaves_its_range(self):
+        self.packages[MCP] = package(MCP, "0.0.1", {OAUTH: "^"})
+        self.packages[EXPRESS] = package(EXPRESS, "0.12.1", {MCP: "^"})
+        self.previous[MCP] = {OAUTH: ("^", "0.43.1")}
+        self.previous[EXPRESS] = {MCP: ("^", "0.0.1")}
+
+        plan = self.plan({OAUTH: "0.44.0"})
+        self.assertEqual(plan["keycardai-mcp"]["version"], "0.0.2")
+        self.assertEqual(plan["keycardai-express"]["dependency_bumps"], {MCP: "^0.0.2"})
+        self.assertLess(list(plan).index("keycardai-mcp"), list(plan).index("keycardai-express"))
+
+        self.packages[MCP]["version"] = "2.2.1"
+        self.previous[EXPRESS] = {MCP: ("^", "2.2.1")}
+        self.assertNotIn("keycardai-express", self.plan({OAUTH: "0.44.0"}))
+
+    def test_unrelated_package_does_not_release(self):
+        self.assertNotIn("keycardai-unrelated", self.plan({OAUTH: "0.44.0"}))
+
+    def test_gap_from_already_released_oauth_is_caught_up(self):
+        self.packages[OAUTH]["version"] = "0.44.0"
+
+        plan = self.plan({})
+        self.assertNotIn("keycardai-oauth", plan)
+        self.assertEqual(plan["keycardai-cloudflare"]["dependency_bumps"], {OAUTH: "^0.44.0"})
+
+    def test_scoped_major_takes_precedence_over_dependency_patch(self):
+        plan = self.plan({OAUTH: "0.44.0", EXPRESS: "1.0.0"})
+
+        express = plan["keycardai-express"]
+        self.assertEqual(express["version"], "1.0.0")
+        self.assertEqual(express["increment"], "auto")
+        self.assertEqual(express["dependency_bumps"], {OAUTH: "^0.44.0"})
+        self.assertEqual(plan["keycardai-a2a"]["dependency_bumps"], {OAUTH: "^0.44.0", EXPRESS: "^1.0.0"})
+
+    def test_execution_waits_for_upstream_publish_before_dependent_bump(self):
+        plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0"})
+        calls = Mock()
+        with (
+            patch("release_workspace.bump_package", calls.bump),
+            patch("release_workspace.wait_for_publish", calls.wait),
+            patch("release_workspace.get_configured_version", side_effect=[p["version"] for p in plan]),
+        ):
+            execute_releases(plan, self.packages, "main")
+
+        self.assertEqual(calls.mock_calls[:3], [
+            call.bump("keycardai-oauth", "packages/oauth", target_branch="main",
+                      increment=None, dependency_bumps={}),
+            call.wait(OAUTH, "0.44.0"),
+            call.bump("keycardai-cloudflare", "packages/cloudflare", target_branch="main",
+                      increment="patch", dependency_bumps={OAUTH: "^0.44.0"}),
+        ])
