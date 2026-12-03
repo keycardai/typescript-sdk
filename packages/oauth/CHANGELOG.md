@@ -1,3 +1,7 @@
+## 0.44.1-keycardai-oauth (2026-12-03)
+- fix(oauth): skip JWKS entries the keyring cannot use (SDK-190) (#497)
+- test(oauth): cover offline-access conformance (#494)
+
 ## 0.44.0-keycardai-oauth (2026-12-02)
 - feat(oauth): get a resource token from the local Keycard agent (#351)
 
