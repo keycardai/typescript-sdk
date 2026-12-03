@@ -168,7 +168,7 @@ def wait_for_publish(name, version, timeout=900):
                 return
         except (urllib.error.URLError, TimeoutError):
             pass
-        print(f"Waiting for {name}@{version} on npm...", flush=True)
+        print("Waiting for the release to appear on npm...", flush=True)
         if (remaining := deadline - time.monotonic()) > 0:
             time.sleep(min(15, remaining))
     raise RuntimeError(f"{name}@{version} did not appear on npm; check the npm publish workflow")
