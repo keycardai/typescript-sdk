@@ -14,79 +14,62 @@ export interface AuthenticatedRequest extends Request {
 
 function withBoundResource(authInfo: AuthInfo, identifier: string): AuthInfo {
   const inspectCustom = Symbol.for("nodejs.util.inspect.custom");
-  const proto = Object.getPrototypeOf(authInfo);
-  const bound: AuthInfo = Object.create(proto);
-
-  // Forward inherited accessors (such as getters backed by #private fields on a
-  // custom verifier's AuthInfo class) to authInfo so reads on the copy do not
-  // fail private-field brand checks.
-  const seen = new Set<PropertyKey>(["constructor", "resource", inspectCustom]);
-  for (let current = proto; current && current !== Object.prototype; current = Object.getPrototypeOf(current)) {
-    for (const key of Reflect.ownKeys(current)) {
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const desc = Object.getOwnPropertyDescriptor(current, key);
-      if (desc && (desc.get || desc.set)) {
-        Object.defineProperty(bound, key, {
-          enumerable: desc.enumerable,
-          configurable: true,
-          get: desc.get ? () => desc.get!.call(authInfo) : undefined,
-          set: desc.set
-            ? (value: unknown) => {
-                Object.defineProperty(bound, key, {
-                  value,
-                  writable: true,
-                  enumerable: desc.enumerable,
-                  configurable: true,
-                });
-              }
-            : undefined,
-        });
-      }
-    }
-  }
-
-  // Copy own properties onto the bound object. Data properties are writable on
-  // the copy so later middleware can attach or update fields (e.g. req.auth.extra)
-  // even when authInfo is frozen, without mutating authInfo.
-  for (const key of Reflect.ownKeys(authInfo)) {
-    if (key === "resource" || key === inspectCustom) continue;
-    const desc = Object.getOwnPropertyDescriptor(authInfo, key);
-    if (!desc) continue;
-    if (desc.get || desc.set) {
-      Object.defineProperty(bound, key, {
-        enumerable: desc.enumerable,
-        configurable: true,
-        get: desc.get ? () => desc.get!.call(authInfo) : undefined,
-        set: desc.set
-          ? (value: unknown) => {
-              Object.defineProperty(bound, key, {
-                value,
-                writable: true,
-                enumerable: desc.enumerable,
-                configurable: true,
-              });
-            }
-          : undefined,
-      });
-    } else {
-      Object.defineProperty(bound, key, {
-        value: desc.value,
-        writable: true,
-        enumerable: desc.enumerable,
-        configurable: true,
-      });
-    }
-  }
-
-  Object.defineProperty(bound, "resource", {
+  const target: AuthInfo = Object.create(Object.getPrototypeOf(authInfo));
+  Object.defineProperty(target, "resource", {
     value: toResourceUrl(identifier),
     writable: true,
     enumerable: true,
     configurable: true,
   });
+  const deleted = new Set<PropertyKey>();
 
-  return omitWhenPrinted(bound, "AuthInfo", ["token"]);
+  const result = new Proxy(target, {
+    get(writeTarget, property) {
+      if (
+        property === "resource" ||
+        property === inspectCustom ||
+        Object.prototype.hasOwnProperty.call(writeTarget, property)
+      ) {
+        return Reflect.get(writeTarget, property, writeTarget);
+      }
+      if (deleted.has(property)) return undefined;
+      return Reflect.get(authInfo, property);
+    },
+    set(writeTarget, property, value) {
+      deleted.delete(property);
+      return Reflect.set(writeTarget, property, value, writeTarget);
+    },
+    defineProperty(writeTarget, property, descriptor) {
+      deleted.delete(property);
+      return Reflect.defineProperty(writeTarget, property, descriptor);
+    },
+    deleteProperty(writeTarget, property) {
+      deleted.add(property);
+      return Reflect.deleteProperty(writeTarget, property);
+    },
+    has(writeTarget, property) {
+      if (Object.prototype.hasOwnProperty.call(writeTarget, property)) return true;
+      if (deleted.has(property)) return false;
+      return Reflect.has(authInfo, property);
+    },
+    ownKeys(writeTarget) {
+      const keys = new Set<string | symbol>(Reflect.ownKeys(writeTarget));
+      for (const key of Reflect.ownKeys(authInfo)) {
+        if (!deleted.has(key)) keys.add(key);
+      }
+      return [...keys];
+    },
+    getOwnPropertyDescriptor(writeTarget, property) {
+      const own = Reflect.getOwnPropertyDescriptor(writeTarget, property);
+      if (own) return own;
+      if (deleted.has(property)) return undefined;
+      const desc = Reflect.getOwnPropertyDescriptor(authInfo, property);
+      if (!desc) return undefined;
+      return desc.configurable ? desc : { ...desc, configurable: true };
+    },
+  });
+
+  return omitWhenPrinted(result, "AuthInfo", ["token"]);
 }
 
 export type BearerAuthMiddlewareOptions = ResourceBindingOptions & {

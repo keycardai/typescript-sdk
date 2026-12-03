@@ -606,6 +606,63 @@ describe("requireBearerAuth middleware", () => {
       expect(auth.token).toBe("shadowed-token");
     });
 
+    it("includes written fields and bound resource in JSON.stringify and spread without changing authInfo enumerability", async () => {
+      const other = new URL("https://api.example.com/other");
+      const proto = {};
+      Object.defineProperty(proto, "inheritedGetter", {
+        get() { return "from-proto"; },
+        enumerable: true,
+        configurable: true,
+      });
+      const authInfo = Object.create(proto) as AuthInfo & { custom?: string };
+      Object.assign(authInfo, {
+        token: "secret-token",
+        clientId: "client",
+        scopes: ["read"],
+        aud: [other.href, resourceIdentifier],
+        resource: other,
+      });
+      Object.freeze(authInfo);
+
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+      mockRequest.headers = { authorization: "Bearer secret-token" };
+      mockRequest.originalUrl = "/mcp?q=1";
+
+      await requireBearerAuth({ verifier: mockVerifier, resourceIdentifier })(
+        mockRequest as Request, mockResponse as Response, nextFunction,
+      );
+
+      const auth = (mockRequest as AuthenticatedRequest).auth as AuthInfo & { custom?: string; inheritedGetter?: string };
+      auth.extra = { a: 1 };
+      auth.custom = "added";
+
+      const spread = { ...auth };
+      const parsed = JSON.parse(JSON.stringify(auth));
+
+      expect(spread).toEqual({
+        token: "secret-token",
+        clientId: "client",
+        scopes: ["read"],
+        aud: [other.href, resourceIdentifier],
+        resource: new URL(resourceIdentifier),
+        extra: { a: 1 },
+        custom: "added",
+      });
+      expect(parsed).toEqual({
+        token: "secret-token",
+        clientId: "client",
+        scopes: ["read"],
+        aud: [other.href, resourceIdentifier],
+        resource: resourceIdentifier,
+        extra: { a: 1 },
+        custom: "added",
+      });
+      expect("inheritedGetter" in spread).toBe(false);
+      expect("inheritedGetter" in parsed).toBe(false);
+      expect(auth.inheritedGetter).toBe("from-proto");
+      expect(inspect(auth)).not.toContain("secret-token");
+    });
+
     it("gate row 6: does not advertise another route's document on insufficient scope", async () => {
       mockVerifyAccessToken.mockResolvedValue({ token: "token", clientId: "client", scopes: [], aud: [resourceIdentifier] });
       mockRequest.headers = { authorization: "Bearer token" };
