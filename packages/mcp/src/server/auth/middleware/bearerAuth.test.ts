@@ -583,6 +583,29 @@ describe("requireBearerAuth middleware", () => {
       expect(JSON.stringify(auth)).not.toContain("secret-private-token");
     });
 
+    it("does not revive an ancestor getter shadowed by a nearer prototype data property", async () => {
+      class BaseAuth {
+        get token() { return ""; }
+      }
+      class SubAuth extends BaseAuth {
+        clientId = "client";
+        scopes: string[] = [];
+        aud = [resourceIdentifier];
+      }
+      Object.defineProperty(SubAuth.prototype, "token", { value: "shadowed-token", configurable: true });
+      const authInfo = new SubAuth() as unknown as AuthInfo;
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+      mockRequest.headers = { authorization: "Bearer shadowed-token" };
+      mockRequest.originalUrl = "/mcp?q=1";
+
+      await requireBearerAuth({ verifier: mockVerifier, resourceIdentifier })(
+        mockRequest as Request, mockResponse as Response, nextFunction,
+      );
+
+      const auth = (mockRequest as AuthenticatedRequest).auth;
+      expect(auth.token).toBe("shadowed-token");
+    });
+
     it("gate row 6: does not advertise another route's document on insufficient scope", async () => {
       mockVerifyAccessToken.mockResolvedValue({ token: "token", clientId: "client", scopes: [], aud: [resourceIdentifier] });
       mockRequest.headers = { authorization: "Bearer token" };

@@ -20,16 +20,11 @@ function withBoundResource(authInfo: AuthInfo, identifier: string): AuthInfo {
   // Forward inherited accessors (such as getters backed by #private fields on a
   // custom verifier's AuthInfo class) to authInfo so reads on the copy do not
   // fail private-field brand checks.
+  const seen = new Set<PropertyKey>(["constructor", "resource", inspectCustom]);
   for (let current = proto; current && current !== Object.prototype; current = Object.getPrototypeOf(current)) {
     for (const key of Reflect.ownKeys(current)) {
-      if (
-        key === "constructor" ||
-        key === "resource" ||
-        key === inspectCustom ||
-        Object.prototype.hasOwnProperty.call(bound, key)
-      ) {
-        continue;
-      }
+      if (seen.has(key)) continue;
+      seen.add(key);
       const desc = Object.getOwnPropertyDescriptor(current, key);
       if (desc && (desc.get || desc.set)) {
         Object.defineProperty(bound, key, {
