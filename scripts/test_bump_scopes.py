@@ -23,6 +23,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from bump_package import cz_bump_files_only
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 GIT_ENV = {
@@ -111,6 +113,25 @@ class ScopedBumpHarness(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as raised:
             self.dry_run_version(package_dir, commits)
         self.assertIn("NO_COMMITS_TO_BUMP", raised.exception.stderr)
+
+
+class DependencyBumpTests(ScopedBumpHarness):
+    def test_dependency_patch_does_not_override_a_new_scoped_feature(self) -> None:
+        workdir = self.create_fixture("packages/express", [], base_version="0.12.1")
+        self.run_in(workdir, ["git", "commit", "--allow-empty", "-m", "feat(express): add middleware"])
+
+        self.assertEqual(
+            cz_bump_files_only(str(workdir), "keycardai-express", allow_no_commit=True),
+            "0.13.0",
+        )
+
+    def test_dependency_patch_without_scoped_commits(self) -> None:
+        workdir = self.create_fixture("packages/express", [], base_version="0.12.1")
+
+        self.assertEqual(
+            cz_bump_files_only(str(workdir), "keycardai-express", allow_no_commit=True),
+            "0.12.2",
+        )
 
 
 class ChangelogSubjectTests(ScopedBumpHarness):

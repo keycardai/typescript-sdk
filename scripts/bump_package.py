@@ -179,7 +179,11 @@ def recover_untagged_bump(repo: str, package_name: str, package_dir: str) -> boo
 
 
 def cz_bump_files_only(
-    package_dir: str, package_name: str, increment: str | None = None
+    package_dir: str,
+    package_name: str,
+    increment: str | None = None,
+    *,
+    allow_no_commit: bool = False,
 ) -> str | None:
     """Run ``cz bump --files-only`` and return the new version string.
 
@@ -190,7 +194,9 @@ def cz_bump_files_only(
     print(f"Running cz bump --files-only for {package_name}...")
     command = ["cz", "bump", "--changelog", "--yes", "--files-only"]
     if increment:
-        command.extend(["--increment", increment.upper(), "--allow-no-commit"])
+        command.extend(["--increment", increment.upper()])
+    if increment or allow_no_commit:
+        command.append("--allow-no-commit")
     exit_code, stdout, stderr = run_command(command, cwd=package_dir)
 
     if exit_code != 0:
@@ -216,6 +222,22 @@ def get_modified_files() -> list[str]:
         print(f"Failed to list modified files: {stderr}")
         sys.exit(1)
     return [line for line in stdout.splitlines() if line]
+
+
+def add_dependency_changelog(package_dir: str, tag: str, dependency_bumps: dict[str, str]) -> str:
+    path = Path(package_dir) / "CHANGELOG.md"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        heading = line.strip().split(" (", 1)[0]
+        if heading == f"## {tag}":
+            notes = [
+                f"- Released for the dependency bump: `{name}` to `{specifier}`.\n"
+                for name, specifier in sorted(dependency_bumps.items())
+            ]
+            lines[index + 1:index + 1] = ["\n", *notes]
+            path.write_text("".join(lines), encoding="utf-8")
+            return path.as_posix()
+    raise ValueError(f"Commitizen did not generate the {tag} changelog section")
 
 
 def bump_branch_name(target_branch: str, package_name: str, version: str) -> str:
@@ -844,6 +866,7 @@ def bump_package(
     package_dir: str,
     target_branch: str = "main",
     increment: str | None = None,
+    dependency_bumps: dict[str, str] | None = None,
 ) -> bool:
     print(f"Starting version bump for {package_name} on {target_branch}...")
 
@@ -862,7 +885,9 @@ def bump_package(
     if recovery is not None:
         return recovery
 
-    new_version = cz_bump_files_only(package_dir, package_name, increment)
+    new_version = cz_bump_files_only(
+        package_dir, package_name, increment, allow_no_commit=bool(dependency_bumps)
+    )
     if new_version is None:
         return True
     branch = bump_branch_name(target_branch, package_name, new_version)
@@ -870,6 +895,10 @@ def bump_package(
     parent_sha = get_branch_sha(target_branch)
 
     modified = get_modified_files()
+    if dependency_bumps:
+        changelog = add_dependency_changelog(package_dir, tag, dependency_bumps)
+        if changelog not in modified:
+            modified.append(changelog)
     if not modified:
         print("cz bump produced no file changes; nothing to commit.")
         return False

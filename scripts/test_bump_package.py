@@ -1,5 +1,7 @@
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import bump_package
@@ -38,6 +40,27 @@ def merge(**overrides):
 
 
 class BumpPackageTest(unittest.TestCase):
+    def test_dependency_changelog_preserves_commitizen_entries(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "CHANGELOG.md"
+            path.write_text(
+                "## 1.0.1-keycardai-mcp (2026-12-03)\n\n- Scoped fix\n\n"
+                "## 1.0.0-keycardai-mcp (2026-12-02)\n\n- Previous release\n",
+                encoding="utf-8",
+            )
+
+            result = bump_package.add_dependency_changelog(
+                directory, "1.0.1-keycardai-mcp", {"@keycardai/oauth": "^0.44.0"}
+            )
+
+            self.assertEqual(result, path.as_posix())
+            self.assertEqual(
+                path.read_text(encoding="utf-8"),
+                "## 1.0.1-keycardai-mcp (2026-12-03)\n\n"
+                "- Released for the dependency bump: `@keycardai/oauth` to `^0.44.0`.\n\n"
+                "- Scoped fix\n\n## 1.0.0-keycardai-mcp (2026-12-02)\n\n- Previous release\n",
+            )
+
     def test_bump_branch_names_include_release_line(self) -> None:
         self.assertEqual(
             bump_package.bump_branch_name(
@@ -463,6 +486,29 @@ class RefusedMergeTests(unittest.TestCase):
         self.assertTrue(bump_package.bump_package("keycardai-mcp", "packages/mcp"))
         create_and_push_tag.assert_called_once_with(REPO, "1.0.1-keycardai-mcp", HEAD)
         delete_remote_branch.assert_called_once_with(REPO, BRANCH)
+
+    @patch("bump_package.delete_remote_branch")
+    @patch("bump_package.create_and_push_tag", return_value=True)
+    @patch("bump_package.merge_bump_pr", return_value=HEAD)
+    @patch("bump_package.create_bump_pr", return_value=1)
+    @patch("bump_package.create_signed_commit_on_branch", return_value=True)
+    @patch("bump_package.create_remote_branch", return_value=True)
+    @patch("bump_package.get_modified_files", return_value=["packages/mcp/package.json"])
+    @patch("bump_package.get_branch_sha", return_value=BASE)
+    @patch("bump_package.add_dependency_changelog", return_value="packages/mcp/CHANGELOG.md")
+    @patch("bump_package.cz_bump_files_only", return_value="1.0.1")
+    @patch("bump_package.recover_untagged_bump", return_value=None)
+    @patch("bump_package.get_repo_slug", return_value=REPO)
+    @patch("bump_package.pull_branch", return_value=True)
+    @patch("bump_package.configure_git")
+    @patch("bump_package.Path.exists", return_value=True)
+    def test_dependency_bump_commits_new_changelog_not_yet_tracked_by_git(self, *mocks):
+        create_signed_commit = mocks[-5]
+        self.assertTrue(bump_package.bump_package(
+            "keycardai-mcp", "packages/mcp", increment="patch",
+            dependency_bumps={"@keycardai/oauth": "^0.44.0"},
+        ))
+        self.assertIn("packages/mcp/CHANGELOG.md", create_signed_commit.call_args.args[3])
 
 
 class ExternalMergeTests(unittest.TestCase):
