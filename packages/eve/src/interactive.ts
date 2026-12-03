@@ -718,6 +718,7 @@ export function interactive(
         const candidates = (await tokens.list(storeKey(principal))).filter(
           (grant) =>
             grant.subject === expected &&
+            (!staticClientId || grant.clientId === staticClientId) &&
             grant.resources.some((resource) => resources.includes(resource)),
         );
         replacing = candidates.find(covers) ?? candidates[0];
@@ -834,6 +835,7 @@ export function interactive(
       const replaces =
         replacement &&
         replacement.subject === subject &&
+        (!staticClientId || replacement.clientId === clientId) &&
         replacement.resources.every((resource) => grantedResources.includes(resource)) &&
         replacement.scopes.every((scope) => response.scope?.includes(scope));
       const grant = grantFromResponse(response, {

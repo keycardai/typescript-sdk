@@ -424,6 +424,61 @@ describe("interactive background access", () => {
     expect(flow.begins).toHaveLength(1);
   });
 
+  it("keeps a foreground grant issued to another confidential client", async () => {
+    const tokens = memoryAuthorizedTokenStore();
+    await tokens.put(PRINCIPAL_KEY, {
+      ...foreground,
+      expiresAt: Date.now() + 30_000,
+      refreshToken: "foreground-refresh",
+    });
+    const backgroundFlow = recordingFlow({
+      completion: {
+        accessToken: "background-token",
+        tokenType: "Bearer",
+        scope: ["calendar.read", "docs.read", "offline_access"],
+        refreshToken: "background-refresh",
+        expiresIn: 30,
+      },
+    });
+    const auth = interactive({
+      resource: CALENDAR,
+      clientId: "background-client",
+      clientSecret: "background-secret",
+      requestScopes: ["calendar.read"],
+      background: true,
+      tokens,
+      flow: backgroundFlow,
+    });
+    await authorize(auth);
+    expect(backgroundFlow.begins[0].resources).toEqual([CALENDAR]);
+    const foregroundFlow = recordingFlow();
+    const docs = interactive({
+      resource: DOCS,
+      clientId: foreground.clientId,
+      clientSecret: "foreground-secret",
+      requestScopes: ["docs.read"],
+      tokens,
+      flow: {
+        ...foregroundFlow,
+        async refresh(options) {
+          if (!("clientSecret" in options) || options.clientSecret !== "foreground-secret") {
+            throw new RefreshGrantError("invalid_client", "client authentication required", {});
+          }
+          return foregroundFlow.refresh!(options);
+        },
+      },
+    });
+    await expect(docs.getToken({ principal: userPrincipal(), connection })).resolves.toMatchObject({
+      token: "refreshed-token",
+    });
+    expect(foregroundFlow.refreshes[0]).toMatchObject({
+      clientId: foreground.clientId,
+      clientSecret: "foreground-secret",
+      refreshToken: "foreground-refresh",
+    });
+    expect(await tokens.list(PRINCIPAL_KEY)).toHaveLength(2);
+  });
+
   it.each([false, true])("row 72: keeps a grant whose current coverage was not approved (expanded=%s)", async (expanded) => {
     const tokens = memoryAuthorizedTokenStore();
     const earlier = { ...foreground, scopes: expanded ? ["calendar.read"] : foreground.scopes };
