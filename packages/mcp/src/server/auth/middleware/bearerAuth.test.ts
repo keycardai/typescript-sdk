@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import express, { Request, Response } from "express";
 import * as net from "node:net";
 import { inspect } from "node:util";
+import supertest from "supertest";
 import type { AuthInfo, OAuthTokenVerifier } from "@modelcontextprotocol/server";
 import { requireBearerAuth, type AuthenticatedRequest } from "./bearerAuth.js";
 import { InvalidTokenError, InsufficientScopeError, JWKSKeyNotFoundError, JWKSFetchError, JWKSDiscoveryError } from "../errors.js";
@@ -499,6 +500,199 @@ describe("requireBearerAuth middleware", () => {
       expect(auth.aud).toEqual(authInfo.aud);
       expect(auth.token).toBe(authInfo.token);
       expect(inspect(auth)).not.toContain(authInfo.token);
+    });
+
+    it("keeps writes to req.auth from later middleware without mutating authInfo", async () => {
+      const other = new URL("https://api.example.com/other");
+      const authInfo: AuthInfo & { custom?: string } = {
+        token: "secret-bearer-token",
+        clientId: "client",
+        scopes: ["read"],
+        aud: [other.href, resourceIdentifier],
+        resource: other,
+        extra: { original: true },
+      };
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+
+      let inspected = "";
+      const app = express();
+      app.use(requireBearerAuth({ verifier: mockVerifier, resourceIdentifier }));
+      app.use((req, _res, next) => {
+        const auth = (req as AuthenticatedRequest).auth as AuthInfo & { custom?: string };
+        auth.extra = { a: 1 };
+        auth.custom = "added";
+        next();
+      });
+      app.get("/mcp", (req, res) => {
+        const auth = (req as AuthenticatedRequest).auth as AuthInfo & { custom?: string };
+        inspected = inspect(auth);
+        res.json({
+          extraA: auth.extra?.a,
+          custom: auth.custom,
+          resource: auth.resource?.href,
+        });
+      });
+
+      const response = await supertest(app)
+        .get("/mcp?q=1")
+        .set("Authorization", "Bearer secret-bearer-token")
+        .expect(200);
+
+      expect(response.body).toEqual({
+        extraA: 1,
+        custom: "added",
+        resource: resourceIdentifier,
+      });
+      expect(authInfo.extra).toEqual({ original: true });
+      expect(authInfo.custom).toBeUndefined();
+      expect(authInfo.resource).toBe(other);
+      expect(inspected).not.toContain("secret-bearer-token");
+    });
+
+    it("keeps writes on a frozen custom verifier auth instance and preserves private getters", async () => {
+      const other = new URL("https://api.example.com/other");
+      class VerifierAuth {
+        #token = "secret-private-token";
+        get token() { return this.#token; }
+        clientId = "client";
+        scopes: string[] = [];
+        aud = [other.href, resourceIdentifier];
+        resource = other;
+        extra: Record<string, unknown> = { original: true };
+      }
+      const authInfo = Object.freeze(new VerifierAuth());
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+      mockRequest.headers = { authorization: "Bearer secret-private-token" };
+      mockRequest.originalUrl = "/mcp?q=1";
+
+      await requireBearerAuth({ verifier: mockVerifier, resourceIdentifier })(
+        mockRequest as Request, mockResponse as Response, nextFunction,
+      );
+
+      const auth = (mockRequest as AuthenticatedRequest).auth as AuthInfo & { custom?: string };
+      auth.extra = { a: 1 };
+      auth.custom = "added";
+
+      expect(auth.extra).toEqual({ a: 1 });
+      expect(auth.custom).toBe("added");
+      expect(auth.resource?.href).toBe(resourceIdentifier);
+      expect(auth.token).toBe("secret-private-token");
+      expect(authInfo.extra).toEqual({ original: true });
+      expect("custom" in authInfo).toBe(false);
+      expect(inspect(auth)).not.toContain("secret-private-token");
+      expect(JSON.stringify(auth)).not.toContain("secret-private-token");
+    });
+
+    it("does not revive an ancestor getter shadowed by a nearer prototype data property", async () => {
+      class BaseAuth {
+        get token() { return ""; }
+      }
+      class SubAuth extends BaseAuth {
+        clientId = "client";
+        scopes: string[] = [];
+        aud = [resourceIdentifier];
+      }
+      Object.defineProperty(SubAuth.prototype, "token", { value: "shadowed-token", configurable: true });
+      const authInfo = new SubAuth() as unknown as AuthInfo;
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+      mockRequest.headers = { authorization: "Bearer shadowed-token" };
+      mockRequest.originalUrl = "/mcp?q=1";
+
+      await requireBearerAuth({ verifier: mockVerifier, resourceIdentifier })(
+        mockRequest as Request, mockResponse as Response, nextFunction,
+      );
+
+      const auth = (mockRequest as AuthenticatedRequest).auth;
+      expect(auth.token).toBe("shadowed-token");
+    });
+
+    it("includes written fields and bound resource in JSON.stringify and spread without changing authInfo enumerability", async () => {
+      const other = new URL("https://api.example.com/other");
+      const proto = {};
+      Object.defineProperty(proto, "inheritedGetter", {
+        get() { return "from-proto"; },
+        enumerable: true,
+        configurable: true,
+      });
+      const authInfo = Object.create(proto) as AuthInfo & { custom?: string };
+      Object.assign(authInfo, {
+        token: "secret-token",
+        clientId: "client",
+        scopes: ["read"],
+        aud: [other.href, resourceIdentifier],
+        resource: other,
+      });
+      Object.freeze(authInfo);
+
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+      mockRequest.headers = { authorization: "Bearer secret-token" };
+      mockRequest.originalUrl = "/mcp?q=1";
+
+      await requireBearerAuth({ verifier: mockVerifier, resourceIdentifier })(
+        mockRequest as Request, mockResponse as Response, nextFunction,
+      );
+
+      const auth = (mockRequest as AuthenticatedRequest).auth as AuthInfo & { custom?: string; inheritedGetter?: string };
+      auth.extra = { a: 1 };
+      auth.custom = "added";
+
+      const spread = { ...auth };
+      const parsed = JSON.parse(JSON.stringify(auth));
+
+      expect(spread).toEqual({
+        token: "secret-token",
+        clientId: "client",
+        scopes: ["read"],
+        aud: [other.href, resourceIdentifier],
+        resource: new URL(resourceIdentifier),
+        extra: { a: 1 },
+        custom: "added",
+      });
+      expect(parsed).toEqual({
+        token: "secret-token",
+        clientId: "client",
+        scopes: ["read"],
+        aud: [other.href, resourceIdentifier],
+        resource: resourceIdentifier,
+        extra: { a: 1 },
+        custom: "added",
+      });
+      expect("inheritedGetter" in spread).toBe(false);
+      expect("inheritedGetter" in parsed).toBe(false);
+      expect(auth.inheritedGetter).toBe("from-proto");
+      expect(inspect(auth)).not.toContain("secret-token");
+    });
+
+    it("handles writes when authInfo has a private-field prototype setter or non-enumerable own property", async () => {
+      class SetterAuth {
+        #extra: Record<string, unknown> = { original: true };
+        token = "secret-token";
+        clientId = "client";
+        scopes: string[] = [];
+        aud = [resourceIdentifier];
+        get extra() { return this.#extra; }
+        set extra(value: Record<string, unknown>) { this.#extra = value; }
+      }
+      const authInfo = new SetterAuth();
+      Object.defineProperty(authInfo, "hidden", { value: "initial", enumerable: false, writable: true, configurable: true });
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+      mockRequest.headers = { authorization: "Bearer secret-token" };
+      mockRequest.originalUrl = "/mcp?q=1";
+
+      await requireBearerAuth({ verifier: mockVerifier, resourceIdentifier })(
+        mockRequest as Request, mockResponse as Response, nextFunction,
+      );
+
+      const auth = (mockRequest as AuthenticatedRequest).auth as AuthInfo & { hidden?: string };
+      auth.extra = { a: 1 };
+      auth.hidden = "updated";
+
+      expect(auth.extra).toEqual({ a: 1 });
+      expect(authInfo.extra).toEqual({ original: true });
+      expect(auth.hidden).toBe("updated");
+      expect((authInfo as unknown as { hidden: string }).hidden).toBe("initial");
+      expect("hidden" in { ...auth }).toBe(false);
+      expect("hidden" in JSON.parse(JSON.stringify(auth))).toBe(false);
     });
 
     it("gate row 6: does not advertise another route's document on insufficient scope", async () => {

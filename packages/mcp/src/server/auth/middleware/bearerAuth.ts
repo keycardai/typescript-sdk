@@ -14,16 +14,69 @@ export interface AuthenticatedRequest extends Request {
 
 function withBoundResource(authInfo: AuthInfo, identifier: string): AuthInfo {
   const inspectCustom = Symbol.for("nodejs.util.inspect.custom");
-  const descriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(authInfo);
-  const { resource: _resource, [inspectCustom]: _inspect, ...fields } = descriptors;
-  const bound: AuthInfo = Object.create(Object.getPrototypeOf(authInfo), fields);
-  Object.defineProperty(bound, "resource", { value: toResourceUrl(identifier), enumerable: true });
-  const result = new Proxy(bound, {
-    get(target, property) {
-      if (property === "resource" || property === inspectCustom) return Reflect.get(target, property);
+  const target: AuthInfo = Object.create(Object.getPrototypeOf(authInfo));
+  Object.defineProperty(target, "resource", {
+    value: toResourceUrl(identifier),
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+  const deleted = new Set<PropertyKey>();
+
+  const result = new Proxy(target, {
+    get(writeTarget, property) {
+      if (
+        property === "resource" ||
+        property === inspectCustom ||
+        Object.prototype.hasOwnProperty.call(writeTarget, property)
+      ) {
+        return Reflect.get(writeTarget, property, writeTarget);
+      }
+      if (deleted.has(property)) return undefined;
       return Reflect.get(authInfo, property);
     },
+    set(writeTarget, property, value) {
+      deleted.delete(property);
+      const own = Reflect.getOwnPropertyDescriptor(writeTarget, property);
+      if (own) return Reflect.set(writeTarget, property, value, writeTarget);
+      const existing = Reflect.getOwnPropertyDescriptor(authInfo, property);
+      return Reflect.defineProperty(writeTarget, property, {
+        value,
+        writable: true,
+        enumerable: existing ? existing.enumerable : true,
+        configurable: true,
+      });
+    },
+    defineProperty(writeTarget, property, descriptor) {
+      deleted.delete(property);
+      return Reflect.defineProperty(writeTarget, property, descriptor);
+    },
+    deleteProperty(writeTarget, property) {
+      deleted.add(property);
+      return Reflect.deleteProperty(writeTarget, property);
+    },
+    has(writeTarget, property) {
+      if (Object.prototype.hasOwnProperty.call(writeTarget, property)) return true;
+      if (deleted.has(property)) return false;
+      return Reflect.has(authInfo, property);
+    },
+    ownKeys(writeTarget) {
+      const keys = new Set<string | symbol>(Reflect.ownKeys(writeTarget));
+      for (const key of Reflect.ownKeys(authInfo)) {
+        if (!deleted.has(key)) keys.add(key);
+      }
+      return [...keys];
+    },
+    getOwnPropertyDescriptor(writeTarget, property) {
+      const own = Reflect.getOwnPropertyDescriptor(writeTarget, property);
+      if (own) return own;
+      if (deleted.has(property)) return undefined;
+      const desc = Reflect.getOwnPropertyDescriptor(authInfo, property);
+      if (!desc) return undefined;
+      return desc.configurable ? desc : { ...desc, configurable: true };
+    },
   });
+
   return omitWhenPrinted(result, "AuthInfo", ["token"]);
 }
 
