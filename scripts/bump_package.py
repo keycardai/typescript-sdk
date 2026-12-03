@@ -108,7 +108,7 @@ def get_branch_sha(branch: str) -> str:
 
 def pull_branch(branch: str) -> bool:
     print(f"Pulling latest changes from origin/{branch}...")
-    exit_code, _, stderr = run_command(["git", "fetch", "origin", branch])
+    exit_code, _, stderr = run_command(["git", "fetch", "--tags", "origin", branch])
     if exit_code != 0:
         print(f"Failed to fetch origin/{branch}: {stderr}")
         return False
