@@ -17,7 +17,7 @@ import {
 import { ClientSecret, WorkloadIdentity } from "@keycardai/oauth/server";
 import type { AuthorizationCallback } from "eve/connections";
 
-import { encodeCallbackState } from "./callbackRoute.js";
+import { encodeCallbackState, keycardCallbackRoute } from "./callbackRoute.js";
 import { AuthorizationFailedError, FailureReason } from "./errors.js";
 import {
   interactive,
@@ -25,6 +25,7 @@ import {
   resetInteractiveDefinitions,
   type RegisterAttemptClientOptions,
   type RegisteredClient,
+  type AuthorizedGrant,
   type WebAppFlow,
 } from "./interactive.js";
 import {
@@ -157,6 +158,219 @@ function staticOnlyFlow(): WebAppFlow {
 function callback(params: Record<string, string>): AuthorizationCallback {
   return { params, method: "GET" };
 }
+
+describe("interactive background access", () => {
+  const DOCS = "https://docs.example.com";
+  const foreground: AuthorizedGrant = {
+    id: "existing",
+    accessToken: "foreground-token",
+    clientId: "foreground-client",
+    resources: [CALENDAR, DOCS],
+    scopes: ["calendar.read", "docs.read"],
+    background: false,
+  };
+
+  it.each([true, false, undefined])("row 65: adds offline_access only when requested (background=%s)", async (background) => {
+    const flow = recordingFlow();
+    const auth = interactive({
+      resource: CALENDAR,
+      flow,
+      requestScopes: ["calendar.read", "calendar.read"],
+      ...(background === undefined ? {} : { background }),
+    });
+    await auth.startAuthorization({ principal: userPrincipal(), connection, callbackUrl: CALLBACK });
+    expect(flow.begins[0].scopes).toEqual(
+      background ? ["calendar.read", "offline_access"] : ["calendar.read", "calendar.read"],
+    );
+  });
+
+  it("row 65: does not duplicate a manually requested offline_access scope", async () => {
+    const flow = recordingFlow();
+    const auth = interactive({
+      resource: CALENDAR,
+      flow,
+      background: true,
+      requestScopes: ["offline_access", "calendar.read"],
+    });
+    await auth.startAuthorization({ principal: userPrincipal(), connection, callbackUrl: CALLBACK });
+    expect(flow.begins[0].scopes).toEqual(["offline_access", "calendar.read"]);
+  });
+
+  it.each([
+    { scope: ["offline_access"], approved: true },
+    { scope: ["calendar.read"], approved: false },
+    { scope: undefined, approved: false },
+  ])("row 66: records background from response scope $scope", async ({ scope, approved }) => {
+    for (const refreshToken of [undefined, "refresh-token"]) {
+      for (const background of [false, undefined]) {
+        resetInteractiveDefinitions();
+        const tokens = memoryAuthorizedTokenStore();
+        const flow = recordingFlow({
+          completion: { accessToken: "issued", tokenType: "Bearer", scope, refreshToken },
+        });
+        await authorize(interactive({
+          resource: CALENDAR,
+          flow,
+          tokens,
+          requestScopes: ["offline_access"],
+          ...(background === undefined ? {} : { background }),
+        }));
+        expect(await tokens.list(PRINCIPAL_KEY)).toMatchObject([{ background: approved }]);
+      }
+    }
+  });
+
+  it.each([false, undefined])("row 67: parks without refreshing a covering foreground or legacy grant (%s)", async (approval) => {
+    const tokens = memoryAuthorizedTokenStore();
+    const { background: _background, ...legacy } = foreground;
+    await tokens.put(PRINCIPAL_KEY, {
+      ...legacy,
+      expiresAt: Date.now() + 30_000,
+      refreshToken: "foreground-refresh",
+      ...(approval === undefined ? {} : { background: approval }),
+    });
+    const flow = recordingFlow();
+    const auth = interactive({ resource: CALENDAR, flow, tokens, background: true });
+    await expect(auth.getToken({ principal: userPrincipal(), connection })).rejects.toMatchObject({
+      name: "ConnectionAuthorizationRequiredError",
+    });
+    expect(flow.refreshes).toHaveLength(0);
+  });
+
+  it("row 68: refreshes a covering background grant and preserves approval without response scope", async () => {
+    const tokens = memoryAuthorizedTokenStore();
+    await tokens.put(PRINCIPAL_KEY, {
+      ...foreground,
+      background: true,
+      scopes: [...foreground.scopes, "offline_access"],
+      expiresAt: Date.now() + 30_000,
+      refreshToken: "background-refresh",
+    });
+    const flow = recordingFlow();
+    const auth = interactive({ resource: CALENDAR, flow, tokens, background: true });
+    await expect(auth.getToken({ principal: userPrincipal(), connection })).resolves.toMatchObject({
+      token: "refreshed-token",
+    });
+    expect(flow.refreshes).toHaveLength(1);
+    expect(await tokens.list(PRINCIPAL_KEY)).toMatchObject([{ background: true }]);
+  });
+
+  it("row 69: discards the background grant and parks when refresh is refused", async () => {
+    const tokens = memoryAuthorizedTokenStore();
+    await tokens.put(PRINCIPAL_KEY, {
+      ...foreground,
+      background: true,
+      expiresAt: Date.now() + 30_000,
+      refreshToken: "background-refresh",
+    });
+    const flow = recordingFlow({
+      refresh: new RefreshGrantError("invalid_grant", "Background session ended", {
+        retryable: false,
+        status: 400,
+      }),
+    });
+    const auth = interactive({ resource: CALENDAR, flow, tokens, background: true });
+    await expect(auth.getToken({ principal: userPrincipal(), connection })).rejects.toMatchObject({
+      name: "ConnectionAuthorizationRequiredError",
+    });
+    expect(flow.refreshes).toHaveLength(1);
+    expect(await tokens.list(PRINCIPAL_KEY)).toEqual([]);
+  });
+
+  it.each([
+    { scope: ["calendar.read"] },
+    { scope: undefined },
+  ])("row 70: missing approval leaves the previous grant unchanged ($scope)", async ({ scope }) => {
+    const tokens = memoryAuthorizedTokenStore();
+    await tokens.put(PRINCIPAL_KEY, foreground);
+    const flow = recordingFlow({
+      completion: {
+        accessToken: "unapproved",
+        tokenType: "Bearer",
+        scope,
+        refreshToken: "unapproved-refresh",
+      },
+    });
+    const auth = interactive({ resource: CALENDAR, flow, tokens, background: true });
+    await expect(authorize(auth)).rejects.toMatchObject({
+      name: "ConnectionAuthorizationFailedError",
+      reason: "background_access_not_granted",
+      message: "Background access was not granted.",
+      retryable: false,
+    });
+    expect(await tokens.list(PRINCIPAL_KEY)).toEqual([foreground]);
+  });
+
+  it.each([false, true])("row 71: no token reaches the parked tool on either callback route (stable=%s)", async (stable) => {
+    const attempt = "https://agent.example.com/eve/v1/connections/calendar/callback/attempt-1/token-1";
+    const principal = userPrincipal();
+    const tokens = memoryAuthorizedTokenStore();
+    const flow = recordingFlow();
+    const auth = interactive({
+      resource: CALENDAR,
+      flow,
+      tokens,
+      background: true,
+      ...(stable ? { clientId: "application" } : {}),
+    });
+    await expect(auth.getToken({ principal, connection })).rejects.toMatchObject({
+      name: "ConnectionAuthorizationRequiredError",
+    });
+    const started = await auth.startAuthorization({ principal, connection, callbackUrl: attempt });
+    let callbackUrl = new URL(stable ? STABLE_ROUTE : attempt);
+    callbackUrl.searchParams.set("state", started.resume.state);
+    callbackUrl.searchParams.set("code", "auth-code");
+    if (stable) {
+      const response = await keycardCallbackRoute().handler(new Request(callbackUrl), {} as never);
+      expect(response.status).toBe(302);
+      callbackUrl = new URL(response.headers.get("location")!);
+      expect(callbackUrl.pathname).toBe(new URL(attempt).pathname);
+    }
+    await expect(auth.completeAuthorization({
+      principal,
+      connection,
+      callbackUrl: attempt,
+      resume: started.resume,
+      callback: callback(Object.fromEntries(callbackUrl.searchParams)),
+    })).rejects.toMatchObject({
+      name: "ConnectionAuthorizationFailedError",
+      reason: "background_access_not_granted",
+      retryable: false,
+    });
+    expect(flow.completes).toHaveLength(1);
+    expect(await tokens.list(PRINCIPAL_KEY)).toEqual([]);
+  });
+
+  it("row 72: replaces a grant with the union of coverage for both connections", async () => {
+    const tokens = memoryAuthorizedTokenStore();
+    await tokens.put(PRINCIPAL_KEY, foreground);
+    const scopes = ["calendar.read", "docs.read", "calendar.write", "offline_access"];
+    const flow = recordingFlow({
+      completion: { accessToken: "combined", tokenType: "Bearer", scope: scopes },
+    });
+    const auth = interactive({
+      resource: CALENDAR,
+      additionalResources: ["https://mail.example.com"],
+      requestScopes: ["calendar.read", "calendar.write"],
+      flow,
+      tokens,
+      background: true,
+    });
+    const docs = interactive({ resource: DOCS, requestScopes: ["docs.read"], flow, tokens });
+    await authorize(auth);
+    expect(flow.begins[0]).toMatchObject({
+      resources: [CALENDAR, DOCS, "https://mail.example.com"],
+      scopes,
+    });
+    expect(await tokens.list(PRINCIPAL_KEY)).toMatchObject([{ id: foreground.id, background: true }]);
+    for (const connectionAuth of [auth, docs]) {
+      await expect(connectionAuth.getToken({ principal: userPrincipal(), connection })).resolves.toMatchObject({
+        token: "combined",
+      });
+    }
+    expect(flow.begins).toHaveLength(1);
+  });
+});
 
 describe("interactive", () => {
   it("parks the turn through eve's authorization-required error", async () => {

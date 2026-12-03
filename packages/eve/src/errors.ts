@@ -102,6 +102,8 @@ export const FailureReason = Object.freeze({
    * zone did not say who signed in. Nothing is stored.
    */
   IDENTITY_UNVERIFIABLE: "identity_unverifiable",
+  /** The sign-in response did not grant background access. */
+  BACKGROUND_ACCESS_NOT_GRANTED: "background_access_not_granted",
 } as const);
 
 /**

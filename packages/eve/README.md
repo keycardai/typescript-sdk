@@ -375,6 +375,22 @@ tool call with `retryable: true`. A grant without a refresh token parks at expir
 `evict` removes every grant of the principal that covers this connection's
 resource, leaving grants for other resources in place.
 
+### Requesting background access
+
+Set `background: true` on `Keycard.interactive()` to add `offline_access` to
+sign-in and require a covering background grant. Eve records background
+approval only if the sign-in token response includes `offline_access` in
+`scope`, regardless of refresh token presence. Without approval, the
+callback ends with `background_access_not_granted` and leaves any stored
+grant untouched. The tool call fails without asking for sign-in again.
+
+A grant obtained with background access can serve foreground connections
+when it covers their requests. A background sign-in that replaces a stored
+grant requests both sets of resources and scopes. Successful refresh
+preserves background approval. The background session begins at code
+exchange; when the session ends and refresh is refused, Eve discards the
+grant and parks for a fresh sign-in.
+
 ### Binding the sign-in to the user who asked: `expectedSubject`
 
 A Slack or other chat principal is not a zone identity, and the sign-in link
