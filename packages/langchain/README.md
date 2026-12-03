@@ -344,22 +344,6 @@ rather than to a consent page that cannot fix it. The `sign_in_required`
 payload carries a `reason` field (`missing_identity` or
 `subject_token_expired`) so a chat surface can word the prompt accordingly.
 
-Set `background: true` on the middleware to include `background: true` in
-sign-in interrupts. The host requests `offline_access` at sign-in, including
-any sign-in it does before the run. Use the grant for a background run only
-if its sign-in response scope includes `offline_access`, regardless of
-refresh token presence. If approval is missing, surface
-`background_access_not_granted` without resuming or prompting again for that
-attempt.
-
-Refresh the approved session before the identity expires, on a schedule or
-before each run. Supply the refreshed identity in runtime context (or through
-a callable fallback only when context has none). With
-`identitySource: "auth_user"`, send the refreshed bearer on the next
-authenticated request, including a resume. Keep the stored approval on
-successful refresh. When the background session ends, stop supplying that
-identity and sign the user in again.
-
 Both require a checkpointer, unless you switch delivery to tool output with
 [`interruptOnAuth: false`](#without-a-checkpointer-interruptonauth-false). Three
 details worth knowing:

@@ -75,8 +75,6 @@ export interface KeycardGrantMiddlewareOptions {
    * `interruptOnAuth` is `false`.
    */
   signInUrl?: string;
-  /** Include background access in sign-in requests to the host. Defaults to false. */
-  background?: boolean;
   /**
    * Identity used when the runtime context carries none. Pass a function to
    * resolve it per tool call, so a sign-in that happens mid-run is picked up
@@ -113,7 +111,6 @@ export interface GrantOptions {
 export interface SignInRequiredInterrupt {
   type: "sign_in_required";
   sign_in_url: string;
-  background?: true;
   reason: "missing_identity" | "subject_token_expired";
   message: string;
 }
@@ -500,7 +497,6 @@ class Grant {
       return {
         type: "sign_in_required",
         sign_in_url: signInUrl,
-        ...(this.#options.background ? { background: true as const } : {}),
         reason,
         message:
           reason === "subject_token_expired"
