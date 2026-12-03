@@ -209,14 +209,36 @@ class SdkReleaseLineTests(unittest.TestCase):
         self.assertEqual(plan[-1]["version"], "2.0.2")
         self.assertEqual(plan[-1]["dependency_bumps"], {OAUTH: "^0.44.0"})
 
-    def test_scoped_sdk_release_must_match_new_mcp_major(self):
-        with redirect_stderr(StringIO()):
-            incompatible = plan_releases(self.packages, self.previous, {MCP: "3.0.0", SDK: "2.1.0"})
-        matching = plan_releases(self.packages, self.previous, {MCP: "3.0.0", SDK: "3.0.0"})
+    def test_scoped_sdk_release_is_not_a_cascade(self):
+        plan = plan_releases(self.packages, self.previous, {MCP: "3.0.0", SDK: "2.1.0"})
 
-        self.assertEqual([release["package_name"] for release in incompatible], ["keycardai-mcp"])
-        self.assertEqual(matching[-1]["version"], "3.0.0")
-        self.assertEqual(matching[-1]["dependency_bumps"], {MCP: "^3.0.0"})
+        self.assertEqual(plan[-1]["package_name"], "keycardai-sdk")
+        self.assertEqual(plan[-1]["version"], "2.1.0")
+        self.assertEqual(plan[-1]["dependency_bumps"], {MCP: "^3.0.0"})
+
+    def test_dispatch_can_release_sdk_deliberately_after_mcp_major(self):
+        self.packages[MCP]["version"] = "3.0.0"
+        with (
+            patch("sys.argv", [
+                "release_workspace.py", "--plan", "--package-name", "keycardai-sdk",
+                "--package-dir", "packages/sdk", "--increment", "patch",
+            ]),
+            patch("release_workspace.pull_branch", return_value=True),
+            patch("release_workspace.run", return_value="3.0.0-keycardai-mcp"),
+            patch("release_workspace.load_workspace", return_value=self.packages),
+            patch("release_workspace.historical_ranges", return_value=self.previous),
+            patch("release_workspace.next_version", return_value="2.0.2"),
+            redirect_stdout(StringIO()) as output,
+        ):
+            main()
+
+        plan = json.loads(output.getvalue())
+        self.assertEqual([release["package_name"] for release in plan], ["keycardai-sdk"])
+        self.assertEqual(plan[0]["forced_increment"], "patch")
+        self.assertEqual(
+            prepare_release(plan, self.packages, {"3.0.0-keycardai-mcp"}, self.previous),
+            plan[0],
+        )
 
     def test_matrix_job_skips_sdk_if_actual_mcp_crossed_release_line(self):
         plan = plan_releases(self.packages, self.previous, {MCP: "2.2.2", OAUTH: "0.44.0"})
