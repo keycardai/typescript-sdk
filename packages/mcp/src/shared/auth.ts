@@ -17,6 +17,9 @@ export interface AuthInfo {
    */
   clientId: string;
 
+  /** The verified token issuer, needed when introspection is enabled. */
+  issuer?: string;
+
   /**
    * Scopes associated with this token.
    */

@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction, RequestHandler } from "express";
 import type { AuthInfo, OAuthTokenVerifier } from "../../../shared/auth.js";
 import { omitWhenPrinted } from "../../../shared/printed.js";
 import { makeJWTAccessTokenVerifier, toResourceUrl } from "../verifiers/jwt.js";
+import { configureBearerIntrospection, type BearerIntrospectionOptions } from "@keycardai/oauth/bearerIntrospection";
 import { JWKSOAuthKeyring } from "@keycardai/oauth/keyring";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import { getOAuthProtectedResourceMetadataUrl } from "../router.js"
@@ -80,13 +81,19 @@ function withBoundResource(authInfo: AuthInfo, identifier: string): AuthInfo {
   return omitWhenPrinted(result, "AuthInfo", ["token"]);
 }
 
-export type BearerAuthMiddlewareOptions = ResourceBindingOptions & {
+export type BearerAuthMiddlewareOptions = ResourceBindingOptions & BearerIntrospectionOptions & {
   /**
    * Token verifier implementation. If omitted, a `JWTOAuthTokenVerifier` is
    * constructed from `issuers` / `audiences`. Exactly one of `verifier` or
    * `issuers` must be provided.
+   *
+   * With introspection, return the verified issuer in `AuthInfo.issuer`.
+   * Set `isMultiZone: false` only if the verifier trusts exactly one issuer.
    */
-  verifier?: OAuthTokenVerifier & { verifyAccessTokenForZone?(token: string, zone: string): Promise<AuthInfo> };
+  verifier?: OAuthTokenVerifier & {
+    readonly isMultiZone?: boolean;
+    verifyAccessTokenForZone?(token: string, zone: string): Promise<AuthInfo>;
+  };
   /**
    * Issuer(s) to trust when auto-constructing the default verifier. Tokens
    * whose `iss` doesn't match are rejected before any key lookup.
@@ -155,6 +162,9 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
     });
     verify = token => jwt.verifyAccessToken(token);
   }
+  const multiZone = ((binding.mode === "perZone" || binding.mode === "shared") && binding.entries.size > 1)
+    || (verifier ? verifier.isMultiZone !== false : Array.isArray(issuers) && new Set(issuers).size > 1);
+  const introspect = configureBearerIntrospection(options, multiZone);
   if (binding.mode === "legacy") warnLegacy("requireBearerAuth", audiences);
 
   return async (req, res, next) => {
@@ -212,6 +222,10 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
 
       if (!!authInfo.expiresAt && authInfo.expiresAt < Date.now() / 1000) {
         throw new InvalidTokenError("Token has expired");
+      }
+
+      if (introspect && !await introspect(authInfo.issuer, token)) {
+        throw new InvalidTokenError("Token is inactive");
       }
 
       (req as Request & { auth?: AuthInfo }).auth = identifier

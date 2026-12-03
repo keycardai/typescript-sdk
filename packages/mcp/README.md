@@ -60,6 +60,20 @@ use the base issuer, and set a request-only `zoneResolver` on the middleware.
 For shared discovery, use `multiResource: true` and the same HTTP(S)
 identifier in every zone and as the sole list audience instead of a resolver.
 
+Token introspection is off by default. To check the token's current status on
+every request after local verification and required-scope checks, set
+`introspect: true` and pass the resource owner's application `credential`
+with client authentication. If the verifier trusts multiple zones, use a
+credential keyed by zone issuer URL or a map of issuer URLs to credentials.
+Custom verifiers must return the verified `issuer` in their auth result and
+declare `isMultiZone: false` to use an unkeyed credential with a single zone.
+
+Use `introspectionTimeoutMs` to shorten the default 10-second request timeout.
+`introspectionFetch` can supply a custom transport for introspection and its
+discovery. Inactive tokens receive a 401 `invalid_token` challenge, including
+`resource_metadata` where applicable. Introspection failures return 503
+`temporarily_unavailable` with no `WWW-Authenticate` header.
+
 ### Delegated Access (Token Exchange)
 
 Exchange a user's bearer token for resource-specific tokens to call external APIs on their behalf:
