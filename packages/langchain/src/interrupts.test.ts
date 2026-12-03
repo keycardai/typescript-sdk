@@ -26,6 +26,7 @@ interface Run {
   handled: number;
   /** Resume the run, as a user returning from the sign-in or consent page. */
   resume(): Promise<Run>;
+  next(): Promise<Run>;
 }
 
 /**
@@ -49,12 +50,15 @@ function interruptibleRun(
     { name: "read_calendar", description: "read", schema: z.object({}) },
   );
 
-  const agent = createAgent({
+  const middleware = keycardGrantMiddleware({ resources: [CALENDAR], ...options });
+  const checkpointer = new MemorySaver();
+  const createRunAgent = () => createAgent({
     model: new FakeToolCallingModel("read_calendar"),
     tools: [readCalendar],
-    middleware: [keycardGrantMiddleware({ resources: [CALENDAR], ...options })],
-    checkpointer: new MemorySaver(),
+    middleware: [middleware],
+    checkpointer,
   });
+  let agent = createRunAgent();
   const config = { configurable: { thread_id: "thread-1" } };
 
   const advance = async (
@@ -75,6 +79,10 @@ function interruptibleRun(
         return state.handled;
       },
       resume: () => advance(new Command({ resume: "resumed" }) as never),
+      next: () => {
+        agent = createRunAgent();
+        return advance({ messages: [{ role: "user", content: "go" }] });
+      },
     };
   };
 
@@ -82,6 +90,66 @@ function interruptibleRun(
 }
 
 describe("sign-in interrupts", () => {
+  it.each([true, false, undefined])("rows 69, 70: opt-in background payload (background=%s)", async (background) => {
+    const options = {
+      client: recordingZoneClient(),
+      signInUrl: SIGN_IN,
+      ...(background === undefined ? {} : { background }),
+    };
+    const expired = Access.onBehalfOf(jwtWithExp(Math.floor(Date.now() / 1000) - 60));
+    for (const [identity, reason] of [[undefined, "missing_identity"], [expired, "subject_token_expired"]] as const) {
+      const run = await interruptibleRun(options, identity);
+      const payload = run.interrupts[0];
+      expect(payload).toMatchObject({ type: "sign_in_required", reason });
+      if (background) {
+        expect(payload).toHaveProperty("background", true);
+      } else {
+        expect(payload).not.toHaveProperty("background");
+      }
+      expect(run.handled).toBe(0);
+    }
+  });
+
+  it("row 71: background does not alter error or consent routing", async () => {
+    const withoutSignIn = await interruptibleRun({
+      client: recordingZoneClient(),
+      background: true,
+    });
+    expect(withoutSignIn.interrupts).toHaveLength(0);
+    expect(withoutSignIn.handled).toBe(1);
+
+    const consent = await interruptibleRun({
+      client: recordingZoneClient({ [CALENDAR]: new OAuthError("access_denied", "consent required") }),
+      authorizationUrl: AUTHORIZE,
+      signInUrl: SIGN_IN,
+      background: true,
+    }, Access.onBehalfOf("caller-token"));
+    expect(consent.interrupts[0]).toMatchObject({ type: "authorization_required" });
+    expect(consent.interrupts[0]).not.toHaveProperty("background");
+    expect(consent.handled).toBe(0);
+  });
+
+  it("row 72: a follow-up call without the earlier identity requests background sign-in", async () => {
+    let signedIn: KeycardIdentity | null = Access.onBehalfOf("caller-token");
+    const run = await interruptibleRun({
+      client: recordingZoneClient(),
+      signInUrl: SIGN_IN,
+      background: true,
+      fallbackIdentity: () => signedIn,
+    });
+    expect(run.interrupts).toHaveLength(0);
+    expect(run.handled).toBe(1);
+
+    signedIn = null;
+    const next = await run.next();
+    expect(next.interrupts[0]).toMatchObject({
+      type: "sign_in_required",
+      reason: "missing_identity",
+      background: true,
+    });
+    expect(next.handled).toBe(1);
+  });
+
   it("pauses a run that carries no identity", async () => {
     const run = await interruptibleRun({ client: recordingZoneClient(), signInUrl: SIGN_IN });
 
