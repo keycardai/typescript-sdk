@@ -17,6 +17,7 @@ from changelog import discover_workspace_packages, run_command
 
 
 LEGACY_PACKAGES = {"keycardai-mcp", "keycardai-sdk"}
+SDK_MCP_EDGE = ("@keycardai/sdk", "@keycardai/mcp")
 DEPENDENCY_FIELDS = ("dependencies", "optionalDependencies", "peerDependencies", "devDependencies")
 WORKSPACE_OPERATORS = {"workspace:^": "^", "workspace:~": "~", "workspace:*": "*"}
 
@@ -58,6 +59,27 @@ def in_range(operator, floor, candidate):
     return new[:width] == old[:width]
 
 
+def skip_sdk_release(name, operators, previous, versions, scoped_version):
+    sdk, mcp = SDK_MCP_EDGE
+    if name != sdk or mcp not in operators or mcp not in previous:
+        return False
+    operator, floor = previous[mcp]
+    mcp_version = versions[mcp]
+    old_major, old_minor, _ = version_parts(floor)
+    new_major, new_minor, _ = version_parts(mcp_version)
+    same_line = old_major == new_major and (new_major != 0 or old_minor == new_minor)
+    if same_line or in_range(operator, floor, mcp_version):
+        return False
+    if scoped_version is not None and version_parts(scoped_version)[0] == new_major:
+        return False
+    print(
+        f"@keycardai/sdk skipped: @keycardai/mcp moved to ^{mcp_version}; "
+        "sdk and mcp majors must match (MCP_RELEASES.md), release sdk deliberately",
+        file=sys.stderr,
+    )
+    return True
+
+
 def dependency_order(packages):
     remaining = {name: set(pkg["dependencies"]) for name, pkg in packages.items()}
     while remaining:
@@ -92,6 +114,10 @@ def plan_releases(
         increment = "auto"
         if version is None and bumps and preview_dependent is not None:
             version = preview_dependent(pkg)
+        if (version is not None or bumps) and skip_sdk_release(
+            name, pkg["dependencies"], previous.get(name, {}), versions, version
+        ):
+            continue
         if version is None and bumps:
             major, minor, patch = version_parts(pkg["version"])
             version = f"{major}.{minor}.{patch + 1}"
@@ -185,6 +211,9 @@ def prepare_release(releases, packages, tags, previous):
         version = versions[npm_name]
         if version_parts(version) < version_parts(release["version"]) or f"{version}-{name}" not in tags:
             operators = packages[npm_name]["dependencies"]
+            scoped_version = release["version"] if release["increment"] == "auto" else None
+            if skip_sdk_release(npm_name, operators, previous.get(npm_name, {}), versions, scoped_version):
+                continue
             relevant = published | release["dependency_bumps"].keys()
             bumps = {
                 dep: published_range(operators[dep], versions[dep])

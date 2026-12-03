@@ -1,6 +1,6 @@
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
@@ -10,6 +10,7 @@ from release_workspace import execute_release, main, plan_releases, prepare_rele
 
 OAUTH = "@keycardai/oauth"
 MCP = "@keycardai/mcp"
+SDK = "@keycardai/sdk"
 EXPRESS = "@keycardai/express"
 CLOUDFLARE = "@keycardai/cloudflare"
 A2A = "@keycardai/a2a"
@@ -169,6 +170,67 @@ class ReleasePlanTests(unittest.TestCase):
         wait.assert_any_call(EXPRESS, "0.13.0")
         self.assertEqual(a2a["package_name"], "keycardai-a2a")
         self.assertEqual(a2a["dependency_bumps"], {OAUTH: "^0.44.0", EXPRESS: "^0.13.0"})
+
+
+class SdkReleaseLineTests(unittest.TestCase):
+    def setUp(self):
+        self.packages = {
+            OAUTH: package(OAUTH, "0.43.1"),
+            MCP: package(MCP, "2.2.1"),
+            SDK: package(SDK, "2.0.1", {MCP: "^", OAUTH: "^"}),
+        }
+        self.previous = {SDK: {MCP: ("^", "2.2.1"), OAUTH: ("^", "0.43.1")}}
+
+    def test_mcp_major_skips_sdk_even_when_oauth_would_cascade(self):
+        with redirect_stderr(StringIO()) as output:
+            plan = plan_releases(self.packages, self.previous, {MCP: "3.0.0", OAUTH: "0.44.0"})
+
+        self.assertNotIn("keycardai-sdk", [release["package_name"] for release in plan])
+        self.assertEqual(
+            output.getvalue(),
+            "@keycardai/sdk skipped: @keycardai/mcp moved to ^3.0.0; "
+            "sdk and mcp majors must match (MCP_RELEASES.md), release sdk deliberately\n",
+        )
+
+    def test_mcp_zero_major_minor_skips_sdk(self):
+        self.packages[MCP]["version"] = "0.2.1"
+        self.packages[SDK]["version"] = "0.2.0"
+        self.previous[SDK][MCP] = ("^", "0.2.1")
+        with redirect_stderr(StringIO()) as output:
+            plan = plan_releases(self.packages, self.previous, {MCP: "0.3.0"})
+
+        self.assertEqual([release["package_name"] for release in plan], ["keycardai-mcp"])
+        self.assertIn("moved to ^0.3.0", output.getvalue())
+
+    def test_oauth_still_cascades_into_sdk_when_mcp_is_compatible(self):
+        plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0", MCP: "2.2.2"})
+
+        self.assertEqual(plan[-1]["package_name"], "keycardai-sdk")
+        self.assertEqual(plan[-1]["version"], "2.0.2")
+        self.assertEqual(plan[-1]["dependency_bumps"], {OAUTH: "^0.44.0"})
+
+    def test_scoped_sdk_release_must_match_new_mcp_major(self):
+        with redirect_stderr(StringIO()):
+            incompatible = plan_releases(self.packages, self.previous, {MCP: "3.0.0", SDK: "2.1.0"})
+        matching = plan_releases(self.packages, self.previous, {MCP: "3.0.0", SDK: "3.0.0"})
+
+        self.assertEqual([release["package_name"] for release in incompatible], ["keycardai-mcp"])
+        self.assertEqual(matching[-1]["version"], "3.0.0")
+        self.assertEqual(matching[-1]["dependency_bumps"], {MCP: "^3.0.0"})
+
+    def test_matrix_job_skips_sdk_if_actual_mcp_crossed_release_line(self):
+        plan = plan_releases(self.packages, self.previous, {MCP: "2.2.2", OAUTH: "0.44.0"})
+        self.packages[MCP]["version"] = "3.0.0"
+        self.packages[OAUTH]["version"] = "0.44.0"
+        tags = {"3.0.0-keycardai-mcp", "0.44.0-keycardai-oauth"}
+        with (
+            patch("release_workspace.wait_for_publish"),
+            redirect_stderr(StringIO()) as output,
+        ):
+            release = prepare_release(plan, self.packages, tags, self.previous)
+
+        self.assertIsNone(release)
+        self.assertIn("moved to ^3.0.0", output.getvalue())
 
 
 class PublishWaitTests(unittest.TestCase):
