@@ -179,7 +179,11 @@ def recover_untagged_bump(repo: str, package_name: str, package_dir: str) -> boo
 
 
 def cz_bump_files_only(
-    package_dir: str, package_name: str, increment: str | None = None
+    package_dir: str,
+    package_name: str,
+    increment: str | None = None,
+    *,
+    allow_no_commit: bool = False,
 ) -> str | None:
     """Run ``cz bump --files-only`` and return the new version string.
 
@@ -190,7 +194,9 @@ def cz_bump_files_only(
     print(f"Running cz bump --files-only for {package_name}...")
     command = ["cz", "bump", "--changelog", "--yes", "--files-only"]
     if increment:
-        command.extend(["--increment", increment.upper(), "--allow-no-commit"])
+        command.extend(["--increment", increment.upper()])
+    if increment or allow_no_commit:
+        command.append("--allow-no-commit")
     exit_code, stdout, stderr = run_command(command, cwd=package_dir)
 
     if exit_code != 0:
@@ -879,7 +885,9 @@ def bump_package(
     if recovery is not None:
         return recovery
 
-    new_version = cz_bump_files_only(package_dir, package_name, increment)
+    new_version = cz_bump_files_only(
+        package_dir, package_name, increment, allow_no_commit=bool(dependency_bumps)
+    )
     if new_version is None:
         return True
     branch = bump_branch_name(target_branch, package_name, new_version)

@@ -164,10 +164,10 @@ def execute_releases(releases, packages, target_branch, package_name=None, force
     npm_names = {pkg["package_name"]: name for name, pkg in packages.items()}
     for index, release in enumerate(releases):
         name, directory = release["package_name"], release["package_dir"]
-        increment = forced_increment if name == package_name else release["increment"]
+        increment = forced_increment if name == package_name and forced_increment != "auto" else None
         if not bump_package(
             name, directory, target_branch=target_branch,
-            increment=None if increment == "auto" else increment,
+            increment=increment,
             dependency_bumps=release["dependency_bumps"],
         ):
             raise SystemExit(f"Release failed for {name}")

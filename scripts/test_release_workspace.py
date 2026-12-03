@@ -104,5 +104,5 @@ class ReleasePlanTests(unittest.TestCase):
                       increment=None, dependency_bumps={}),
             call.wait(OAUTH, "0.44.0"),
             call.bump("keycardai-cloudflare", "packages/cloudflare", target_branch="main",
-                      increment="patch", dependency_bumps={OAUTH: "^0.44.0"}),
+                      increment=None, dependency_bumps={OAUTH: "^0.44.0"}),
         ])
