@@ -37,7 +37,15 @@ function withBoundResource(authInfo: AuthInfo, identifier: string): AuthInfo {
     },
     set(writeTarget, property, value) {
       deleted.delete(property);
-      return Reflect.set(writeTarget, property, value, writeTarget);
+      const own = Reflect.getOwnPropertyDescriptor(writeTarget, property);
+      if (own) return Reflect.set(writeTarget, property, value, writeTarget);
+      const existing = Reflect.getOwnPropertyDescriptor(authInfo, property);
+      return Reflect.defineProperty(writeTarget, property, {
+        value,
+        writable: true,
+        enumerable: existing ? existing.enumerable : true,
+        configurable: true,
+      });
     },
     defineProperty(writeTarget, property, descriptor) {
       deleted.delete(property);

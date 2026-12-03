@@ -663,6 +663,38 @@ describe("requireBearerAuth middleware", () => {
       expect(inspect(auth)).not.toContain("secret-token");
     });
 
+    it("handles writes when authInfo has a private-field prototype setter or non-enumerable own property", async () => {
+      class SetterAuth {
+        #extra: Record<string, unknown> = { original: true };
+        token = "secret-token";
+        clientId = "client";
+        scopes: string[] = [];
+        aud = [resourceIdentifier];
+        get extra() { return this.#extra; }
+        set extra(value: Record<string, unknown>) { this.#extra = value; }
+      }
+      const authInfo = new SetterAuth();
+      Object.defineProperty(authInfo, "hidden", { value: "initial", enumerable: false, writable: true, configurable: true });
+      mockVerifyAccessToken.mockResolvedValue(authInfo);
+      mockRequest.headers = { authorization: "Bearer secret-token" };
+      mockRequest.originalUrl = "/mcp?q=1";
+
+      await requireBearerAuth({ verifier: mockVerifier, resourceIdentifier })(
+        mockRequest as Request, mockResponse as Response, nextFunction,
+      );
+
+      const auth = (mockRequest as AuthenticatedRequest).auth as AuthInfo & { hidden?: string };
+      auth.extra = { a: 1 };
+      auth.hidden = "updated";
+
+      expect(auth.extra).toEqual({ a: 1 });
+      expect(authInfo.extra).toEqual({ original: true });
+      expect(auth.hidden).toBe("updated");
+      expect((authInfo as unknown as { hidden: string }).hidden).toBe("initial");
+      expect("hidden" in { ...auth }).toBe(false);
+      expect("hidden" in JSON.parse(JSON.stringify(auth))).toBe(false);
+    });
+
     it("gate row 6: does not advertise another route's document on insufficient scope", async () => {
       mockVerifyAccessToken.mockResolvedValue({ token: "token", clientId: "client", scopes: [], aud: [resourceIdentifier] });
       mockRequest.headers = { authorization: "Bearer token" };
