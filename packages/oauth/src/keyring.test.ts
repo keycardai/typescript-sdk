@@ -648,6 +648,32 @@ describe('JWKSOAuthKeyring', () => {
       }
     });
 
+    it('preserves a TypeError from key import and does not try another candidate', async () => {
+      setupMocks();
+      mockFetch.mockResolvedValue(jwksResponse([{ ...RSA_PUBLIC_JWK, e: 'Aw' }, RSA_PUBLIC_JWK]));
+      const error = new TypeError('Unexpected import failure');
+      const importKey = jest.spyOn(crypto.subtle, 'importKey').mockRejectedValueOnce(error);
+      try {
+        await expect(new JWKSOAuthKeyring().key(TEST_ISSUER, TEST_KID)).rejects.toBe(error);
+        expect(importKey).toHaveBeenCalledTimes(1);
+      } finally {
+        importKey.mockRestore();
+      }
+    });
+
+    it('reports a DOMException from key import as the cause of a key-not-found error', async () => {
+      setupMocks();
+      const cause = new DOMException('Cannot import JWK', 'DataError');
+      const importKey = jest.spyOn(crypto.subtle, 'importKey').mockRejectedValueOnce(cause);
+      try {
+        const lookup = new JWKSOAuthKeyring().key(TEST_ISSUER, TEST_KID);
+        await expect(lookup).rejects.toBeInstanceOf(JWKSKeyNotFoundError);
+        await expect(lookup).rejects.toMatchObject({ cause });
+      } finally {
+        importKey.mockRestore();
+      }
+    });
+
     it('still fails the fetch for a document without a keys array', async () => {
       setupMocks();
       mockFetch.mockResolvedValue(new Response(JSON.stringify({ key: [RSA_PUBLIC_JWK] })));

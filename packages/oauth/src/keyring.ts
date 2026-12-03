@@ -284,6 +284,7 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
         }
 
         let key: CryptoKey | undefined;
+        let cause: DOMException | undefined;
         for (const jwk of candidates) {
           try {
             key = await crypto.subtle.importKey(
@@ -297,12 +298,13 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
               ['verify'],
             );
             break;
-          } catch {
-            continue;
+          } catch (error) {
+            if (!(error instanceof DOMException)) throw error;
+            cause ??= error;
           }
         }
         if (!key) {
-          throw new JWKSKeyNotFoundError(`Failed to find a usable key "${kid}" of "${issuer}"`);
+          throw new JWKSKeyNotFoundError(`Failed to find a usable key "${kid}" of "${issuer}"`, { cause });
         }
 
         if (started === this.#generation) {

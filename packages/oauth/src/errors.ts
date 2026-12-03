@@ -547,10 +547,13 @@ export function isUnavailable(error: unknown): boolean {
   return hasAgentCode(error, AgentErrorCode.UNAVAILABLE);
 }
 
-/** The requested `kid` was not present in the fetched JWKS. */
+/** The fetched JWKS had no usable key for the requested `kid`. */
 export class JWKSKeyNotFoundError extends JWKSError {
-  constructor(message: string) {
+  readonly cause?: unknown;
+
+  constructor(message: string, options?: { cause?: unknown }) {
     super(message);
     this.name = "JWKSKeyNotFoundError";
+    this.cause = options?.cause;
   }
 }
