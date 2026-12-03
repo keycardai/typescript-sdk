@@ -174,16 +174,27 @@ def wait_for_publish(name, version, timeout=900):
     raise RuntimeError(f"{name}@{version} did not appear on npm; check the npm publish workflow")
 
 
-def prepare_release(releases, packages, tags):
+def prepare_release(releases, packages, tags, previous):
     """Claim the first untagged release regardless of which matrix slot starts."""
-    members = {pkg["package_name"]: (name, pkg["version"]) for name, pkg in packages.items()}
+    members = {pkg["package_name"]: name for name, pkg in packages.items()}
+    versions = {name: pkg["version"] for name, pkg in packages.items()}
+    published = set()
     for release in releases:
         name = release["package_name"]
-        npm_name, version = members[name]
-        if version != release["version"] or f"{version}-{name}" not in tags:
-            return release
+        npm_name = members[name]
+        version = versions[npm_name]
+        if version_parts(version) < version_parts(release["version"]) or f"{version}-{name}" not in tags:
+            operators = packages[npm_name]["dependencies"]
+            relevant = published | release["dependency_bumps"].keys()
+            bumps = {
+                dep: published_range(operators[dep], versions[dep])
+                for dep, (operator, floor) in previous.get(npm_name, {}).items()
+                if dep in relevant and dep in operators and not in_range(operator, floor, versions[dep])
+            }
+            return {**release, "dependency_bumps": bumps}
         # Bump PRs check the published floors before merging.
         wait_for_publish(npm_name, version)
+        published.add(npm_name)
     return None
 
 
@@ -196,7 +207,7 @@ def execute_release(release, target_branch):
     ):
         raise SystemExit(f"Release failed for {name}")
     actual_version = get_configured_version(directory)
-    if actual_version != release["version"]:
+    if actual_version is None or version_parts(actual_version) < version_parts(release["version"]):
         raise SystemExit(
             f"{name}: planned {release['version']}, got {actual_version}; rerun to refresh the plan"
         )
@@ -227,7 +238,7 @@ def main():
     tags = set(run("git", "tag", "--merged", "HEAD").splitlines())
     if args.prepare_release is not None:
         with redirect_stdout(sys.stderr):
-            release = prepare_release(args.prepare_release, packages, tags)
+            release = prepare_release(args.prepare_release, packages, tags, historical_ranges(packages, tags))
         print(json.dumps(release))
         return
     allowed = LEGACY_PACKAGES.copy() if args.target_branch == "release/mcp-v1" else None

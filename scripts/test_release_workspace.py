@@ -125,7 +125,7 @@ class ReleasePlanTests(unittest.TestCase):
         plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0"})
         self.packages[OAUTH]["version"] = "0.44.0"
         with patch("release_workspace.wait_for_publish") as wait:
-            release = prepare_release(plan, self.packages, {"0.44.0-keycardai-oauth"})
+            release = prepare_release(plan, self.packages, {"0.44.0-keycardai-oauth"}, self.previous)
         wait.assert_called_once_with(OAUTH, "0.44.0")
         self.assertEqual(release["package_name"], "keycardai-cloudflare")
 
@@ -144,9 +144,31 @@ class ReleasePlanTests(unittest.TestCase):
         plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0"})
         self.packages[OAUTH]["version"] = "0.44.0"
         with patch("release_workspace.wait_for_publish") as wait:
-            release = prepare_release(plan, self.packages, set())
+            release = prepare_release(plan, self.packages, set(), self.previous)
         self.assertEqual(release["package_name"], "keycardai-oauth")
         wait.assert_not_called()
+
+    def test_scoped_release_above_plan_updates_downstream_ranges(self):
+        plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0"})
+        express = next(release for release in plan if release["package_name"] == "keycardai-express")
+        self.assertEqual(express["version"], "0.12.2")
+        tags = {"0.44.0-keycardai-oauth", "0.7.1-keycardai-cloudflare", "0.13.0-keycardai-express"}
+
+        with (
+            patch("release_workspace.bump_package", return_value=True),
+            patch("release_workspace.get_configured_version", return_value="0.13.0"),
+        ):
+            execute_release(express, "main")
+
+        self.packages[OAUTH]["version"] = "0.44.0"
+        self.packages[CLOUDFLARE]["version"] = "0.7.1"
+        self.packages[EXPRESS]["version"] = "0.13.0"
+        with patch("release_workspace.wait_for_publish") as wait:
+            a2a = prepare_release(plan, self.packages, tags, self.previous)
+
+        wait.assert_any_call(EXPRESS, "0.13.0")
+        self.assertEqual(a2a["package_name"], "keycardai-a2a")
+        self.assertEqual(a2a["dependency_bumps"], {OAUTH: "^0.44.0", EXPRESS: "^0.13.0"})
 
 
 class PublishWaitTests(unittest.TestCase):
