@@ -423,6 +423,43 @@ describe("interactive background access", () => {
     }
     expect(flow.begins).toHaveLength(1);
   });
+
+  it.each([false, true])("row 72: keeps a grant whose current coverage was not approved (expanded=%s)", async (expanded) => {
+    const tokens = memoryAuthorizedTokenStore();
+    const earlier = { ...foreground, scopes: expanded ? ["calendar.read"] : foreground.scopes };
+    await tokens.put(PRINCIPAL_KEY, earlier);
+    const flow = recordingFlow({
+      completion: {
+        accessToken: "background-token",
+        tokenType: "Bearer",
+        scope: ["calendar.read", "offline_access"],
+      },
+    });
+    const auth = interactive({
+      resource: CALENDAR,
+      requestScopes: ["calendar.read"],
+      flow,
+      tokens,
+      background: true,
+    });
+    const principal = userPrincipal();
+    const { resume } = await auth.startAuthorization({ principal, connection, callbackUrl: CALLBACK });
+    expect(resume.replacementGrantId).toBe(foreground.id);
+    if (expanded) await tokens.put(PRINCIPAL_KEY, foreground);
+
+    await expect(auth.completeAuthorization({
+      principal, connection, callbackUrl: CALLBACK, resume,
+      callback: callback({ code: "auth-code", state: "state-1" }),
+    })).resolves.toMatchObject({ token: "background-token" });
+    expect(await tokens.list(PRINCIPAL_KEY)).toEqual([
+      foreground,
+      expect.objectContaining({ id: expect.not.stringMatching(/^existing$/), background: true }),
+    ]);
+    const docs = interactive({ resource: DOCS, requestScopes: ["docs.read"], flow, tokens });
+    await expect(docs.getToken({ principal, connection })).resolves.toMatchObject({
+      token: "foreground-token",
+    });
+  });
 });
 
 describe("interactive", () => {

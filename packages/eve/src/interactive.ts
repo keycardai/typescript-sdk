@@ -830,10 +830,16 @@ export function interactive(
       const replacement = background && typeof resume.replacementGrantId === "string"
         ? (await tokens.list(key)).find((stored) => stored.id === resume.replacementGrantId)
         : undefined;
+      const grantedResources = resume.resources.length > 0 ? resume.resources : resources;
+      const replaces =
+        replacement &&
+        replacement.subject === subject &&
+        replacement.resources.every((resource) => grantedResources.includes(resource)) &&
+        replacement.scopes.every((scope) => response.scope?.includes(scope));
       const grant = grantFromResponse(response, {
-        id: replacement && replacement.subject === subject ? replacement.id : crypto.randomUUID(),
+        id: replaces ? replacement.id : crypto.randomUUID(),
         clientId,
-        resources: resume.resources.length > 0 ? resume.resources : resources,
+        resources: grantedResources,
         scopes: authScopes,
         background: approved,
         ...(subject !== undefined ? { subject } : {}),
