@@ -266,7 +266,7 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
       return inflight;
     }
 
-    const promise = (async () => {
+    const promise = Promise.resolve().then(async () => {
       try {
         let entry = this.#jwksCache.get(jwksUri);
         if (entry && Date.now() >= entry.expiresAt) {
@@ -312,7 +312,7 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
       } finally {
         if (started === this.#generation) this.#keyInflight.delete(cacheKey);
       }
-    })();
+    });
 
     if (started === this.#generation) this.#keyInflight.set(cacheKey, promise);
     return promise;

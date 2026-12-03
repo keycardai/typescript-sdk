@@ -555,6 +555,27 @@ describe('JWKSOAuthKeyring', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
+    it('retries a skipped kid after the warm JWKS expires', async () => {
+      jest.useFakeTimers();
+      try {
+        setupMocks();
+        mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
+        const keyTtlMs = 1000;
+        const keyring = new JWKSOAuthKeyring({ keyTtlMs });
+
+        await keyring.key(TEST_ISSUER, TEST_KID);
+        await expect(keyring.key(TEST_ISSUER, AKP_KID)).rejects.toBeInstanceOf(JWKSKeyNotFoundError);
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+
+        mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, { ...RSA_PUBLIC_JWK, kid: AKP_KID }]));
+        jest.setSystemTime(Date.now() + keyTtlMs);
+        await expect(keyring.key(TEST_ISSUER, AKP_KID)).resolves.toBeDefined();
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('row 23: unregistered, OKP, EC and malformed entries are skipped', async () => {
       setupMocks();
       const entries = [
