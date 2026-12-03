@@ -75,6 +75,8 @@ export interface KeycardGrantMiddlewareOptions {
    * `interruptOnAuth` is `false`.
    */
   signInUrl?: string;
+  /** Include background access in sign-in requests to the host. Defaults to false. */
+  background?: boolean;
   /**
    * Identity used when the runtime context carries none. Pass a function to
    * resolve it per tool call, so a sign-in that happens mid-run is picked up
@@ -111,6 +113,7 @@ export interface GrantOptions {
 export interface SignInRequiredInterrupt {
   type: "sign_in_required";
   sign_in_url: string;
+  background?: true;
   reason: "missing_identity" | "subject_token_expired";
   message: string;
 }
@@ -132,6 +135,7 @@ interface AuthFallbackFields {
   reason: SignInRequiredInterrupt["reason"] | "consent_required";
   url: string;
   tool: string;
+  background?: true;
 }
 
 /**
@@ -497,6 +501,7 @@ class Grant {
       return {
         type: "sign_in_required",
         sign_in_url: signInUrl,
+        ...(this.#options.background ? { background: true as const } : {}),
         reason,
         message:
           reason === "subject_token_expired"
@@ -540,6 +545,7 @@ class Grant {
           reason: payload.reason,
           url: payload.sign_in_url,
           tool: toolName,
+          ...(payload.background === true ? { background: true } : {}),
         }
       : {
           kind: payload.type,
@@ -574,7 +580,8 @@ class Grant {
         `Tell the user to open the URL above to ${action}. Copy it into your ` +
         "reply exactly as written, character for character: do not shorten it, " +
         "rewrite it, wrap it in other text, or describe it in words. Then ask " +
-        `the user to tell you once they are done, and call ${fields.tool} again.`,
+        `the user to tell you once they are done, and call ${fields.tool} again.` +
+        (fields.background === true ? "\nbackground: true" : ""),
       name: fields.tool,
       tool_call_id: toolCall.id ?? "",
       status: "error",
