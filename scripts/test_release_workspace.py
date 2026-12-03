@@ -1,7 +1,10 @@
+import json
 import unittest
-from unittest.mock import Mock, call, patch
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 
-from release_workspace import execute_releases, main, plan_releases
+from release_workspace import execute_release, main, plan_releases, prepare_release
 
 
 OAUTH = "@keycardai/oauth"
@@ -99,7 +102,7 @@ class ReleasePlanTests(unittest.TestCase):
 
         with (
             patch("sys.argv", [
-                "release_workspace.py", "--package-name", "keycardai-oauth",
+                "release_workspace.py", "--plan", "--package-name", "keycardai-oauth",
                 "--package-dir", "packages/oauth", "--increment", "minor",
             ]),
             patch("release_workspace.pull_branch", return_value=True),
@@ -107,29 +110,39 @@ class ReleasePlanTests(unittest.TestCase):
             patch("release_workspace.load_workspace", return_value=self.packages),
             patch("release_workspace.historical_ranges", return_value=self.previous),
             patch("release_workspace.next_version", side_effect=preview),
-            patch("release_workspace.execute_releases") as execute,
+            redirect_stdout(StringIO()) as stdout,
         ):
             main()
 
-        plan = {release["package_name"]: release for release in execute.call_args.args[0]}
+        plan = {release["package_name"]: release for release in json.loads(stdout.getvalue())}
+        self.assertEqual(plan["keycardai-oauth"]["forced_increment"], "minor")
         self.assertEqual(plan["keycardai-express"]["version"], "0.13.0")
         self.assertEqual(plan["keycardai-a2a"]["dependency_bumps"], {OAUTH: "^0.44.0", EXPRESS: "^0.13.0"})
         self.assertNotIn("keycardai-unrelated", plan)
 
-    def test_execution_waits_for_upstream_publish_before_dependent_bump(self):
+    def test_matrix_job_picks_first_unreleased_package_after_waiting_for_upstream(self):
         plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0"})
-        calls = Mock()
-        with (
-            patch("release_workspace.bump_package", calls.bump),
-            patch("release_workspace.wait_for_publish", calls.wait),
-            patch("release_workspace.get_configured_version", side_effect=[p["version"] for p in plan]),
-        ):
-            execute_releases(plan, self.packages, "main")
+        self.packages[OAUTH]["version"] = "0.44.0"
+        with patch("release_workspace.wait_for_publish") as wait:
+            release = prepare_release(plan, self.packages, {"0.44.0-keycardai-oauth"})
+        wait.assert_called_once_with(OAUTH, "0.44.0")
+        self.assertEqual(release["package_name"], "keycardai-cloudflare")
 
-        self.assertEqual(calls.mock_calls[:3], [
-            call.bump("keycardai-oauth", "packages/oauth", target_branch="main",
-                      increment=None, dependency_bumps={}),
-            call.wait(OAUTH, "0.44.0"),
-            call.bump("keycardai-cloudflare", "packages/cloudflare", target_branch="main",
-                      increment=None, dependency_bumps={OAUTH: "^0.44.0"}),
-        ])
+        with (
+            patch("release_workspace.bump_package") as bump,
+            patch("release_workspace.get_configured_version", return_value="0.7.1"),
+        ):
+            execute_release(release, "main")
+
+        bump.assert_called_once_with(
+            "keycardai-cloudflare", "packages/cloudflare", target_branch="main",
+            increment=None, dependency_bumps={OAUTH: "^0.44.0"},
+        )
+
+    def test_matrix_job_recovers_first_release_without_a_tag(self):
+        plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0"})
+        self.packages[OAUTH]["version"] = "0.44.0"
+        with patch("release_workspace.wait_for_publish") as wait:
+            release = prepare_release(plan, self.packages, set())
+        self.assertEqual(release["package_name"], "keycardai-oauth")
+        wait.assert_not_called()

@@ -4,7 +4,9 @@
 import argparse
 import json
 import re
+import sys
 import time
+from contextlib import redirect_stdout
 from functools import partial
 from pathlib import Path
 
@@ -165,41 +167,62 @@ def wait_for_publish(name, version, timeout=900):
         time.sleep(15)
 
 
-def execute_releases(releases, packages, target_branch, package_name=None, forced_increment="auto"):
-    npm_names = {pkg["package_name"]: name for name, pkg in packages.items()}
-    for index, release in enumerate(releases):
-        name, directory = release["package_name"], release["package_dir"]
-        increment = forced_increment if name == package_name and forced_increment != "auto" else None
-        if not bump_package(
-            name, directory, target_branch=target_branch,
-            increment=increment,
-            dependency_bumps=release["dependency_bumps"],
-        ):
-            raise SystemExit(f"Release failed for {name}")
-        actual_version = get_configured_version(directory)
-        if actual_version != release["version"]:
-            raise SystemExit(
-                f"{name}: planned {release['version']}, got {actual_version}; rerun to refresh the plan"
-            )
-        if index < len(releases) - 1:
-            # Bump PRs check the published floors before merging.
-            wait_for_publish(npm_names[name], actual_version)
+def prepare_release(releases, packages, tags):
+    """Claim the first untagged release regardless of which matrix slot starts."""
+    members = {pkg["package_name"]: (name, pkg["version"]) for name, pkg in packages.items()}
+    for release in releases:
+        name = release["package_name"]
+        npm_name, version = members[name]
+        if version != release["version"] or f"{version}-{name}" not in tags:
+            return release
+        # Bump PRs check the published floors before merging.
+        wait_for_publish(npm_name, version)
+    return None
+
+
+def execute_release(release, target_branch):
+    name, directory = release["package_name"], release["package_dir"]
+    if not bump_package(
+        name, directory, target_branch=target_branch,
+        increment=release.get("forced_increment"),
+        dependency_bumps=release["dependency_bumps"],
+    ):
+        raise SystemExit(f"Release failed for {name}")
+    actual_version = get_configured_version(directory)
+    if actual_version != release["version"]:
+        raise SystemExit(
+            f"{name}: planned {release['version']}, got {actual_version}; rerun to refresh the plan"
+        )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-branch", default="main")
-    parser.add_argument("--dry-run", action="store_true")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--plan", action="store_true")
+    mode.add_argument("--prepare-release", type=json.loads, metavar="PLAN_JSON")
+    mode.add_argument("--execute-release", type=json.loads, metavar="RELEASE_JSON")
     parser.add_argument("--package-name")
     parser.add_argument("--package-dir")
     parser.add_argument("--increment", choices=("auto", "major", "minor", "patch"), default="auto")
     args = parser.parse_args()
     if bool(args.package_name) != bool(args.package_dir) or (args.increment != "auto" and not args.package_name):
         parser.error("a single-package bump requires both --package-name and --package-dir")
-    if not args.dry_run and not pull_branch(args.target_branch):
-        raise SystemExit(1)
+    if args.execute_release is not None:
+        execute_release(args.execute_release, args.target_branch)
+        return
+    if not args.dry_run:
+        with redirect_stdout(sys.stderr):
+            if not pull_branch(args.target_branch):
+                raise SystemExit(1)
     packages = load_workspace()
     tags = set(run("git", "tag", "--merged", "HEAD").splitlines())
+    if args.prepare_release is not None:
+        with redirect_stdout(sys.stderr):
+            release = prepare_release(args.prepare_release, packages, tags)
+        print(json.dumps(release))
+        return
     allowed = LEGACY_PACKAGES.copy() if args.target_branch == "release/mcp-v1" else None
     if args.package_name:
         selected = {
@@ -222,13 +245,17 @@ def main():
         allowed=allowed, catch_up=not args.package_name,
         preview_dependent=partial(next_version, tags=tags) if args.package_name else None,
     )
+    if args.increment != "auto":
+        for release in releases:
+            if release["package_name"] == args.package_name:
+                release["forced_increment"] = args.increment
     if args.dry_run:
         for release in releases:
             name = release["package_name"]
             bumps = ", ".join(f"{dep}: {spec}" for dep, spec in release["dependency_bumps"].items())
             print(f"{name} -> {release['version']}" + (f" ({bumps})" if bumps else ""))
         return
-    execute_releases(releases, packages, args.target_branch, args.package_name, args.increment)
+    print(json.dumps(releases))
 
 
 if __name__ == "__main__":

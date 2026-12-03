@@ -31,43 +31,98 @@ on:
           - patch
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+      slots: ${{ steps.plan.outputs.slots }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install commitizen
+        run: pip install commitizen==4.19.2
+
+      - name: Plan workspace releases
+        id: plan
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          PACKAGE_NAME: ${{ inputs.package_name }}
+          PACKAGE_DIR: ${{ inputs.package_dir }}
+          INCREMENT: ${{ inputs.increment }}
+        run: |
+          ARGS=(--plan --target-branch "$TARGET_BRANCH")
+          if [[ -n "$PACKAGE_NAME" ]]; then
+            ARGS+=(--package-name "$PACKAGE_NAME" --package-dir "$PACKAGE_DIR" --increment "$INCREMENT")
+          fi
+          RELEASES=$(python scripts/release_workspace.py "${ARGS[@]}")
+          echo "releases=$RELEASES" >> "$GITHUB_OUTPUT"
+          echo "slots=$(jq -c '[keys[] + 1]' <<< "$RELEASES")" >> "$GITHUB_OUTPUT"
+
   bump:
+    name: Bump release (${{ matrix.slot }})
+    needs: plan
+    if: needs.plan.outputs.releases != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        slot: ${{ fromJSON(needs.plan.outputs.slots) }}
     steps:
       - name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Install commitizen
+        run: pip install commitizen==4.19.2
+
+      - name: Select next release and wait for preceding publishes
+        id: prepare
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          RELEASES: ${{ needs.plan.outputs.releases }}
+        run: |
+          RELEASE=$(python scripts/release_workspace.py --prepare-release "$RELEASES" --target-branch "$TARGET_BRANCH")
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+
       - name: Generate GitHub App token
+        if: steps.prepare.outputs.release != 'null'
         id: generate-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ vars.SDK_RELEASE_APP_ID }}
           private-key: ${{ secrets.SDK_RELEASE_PRIVATE_KEY }}
 
-      - name: Checkout Repository
+      - name: Restore workflow checkout with release credentials
+        if: steps.prepare.outputs.release != 'null'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           token: ${{ steps.generate-token.outputs.token }}
           fetch-depth: 0
 
-      - name: Install commitizen
-        run: pip install commitizen==4.19.2
-
-      - name: Plan and bump workspace releases
+      - name: Bump selected package
+        if: steps.prepare.outputs.release != 'null'
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           TARGET_BRANCH: ${{ inputs.target_branch }}
-          PACKAGE_NAME: ${{ inputs.package_name }}
-          PACKAGE_DIR: ${{ inputs.package_dir }}
-          INCREMENT: ${{ inputs.increment }}
-        run: |
-          ARGS=(--target-branch "$TARGET_BRANCH")
-          if [[ -n "$PACKAGE_NAME" ]]; then
-            ARGS+=(--package-name "$PACKAGE_NAME" --package-dir "$PACKAGE_DIR" --increment "$INCREMENT")
-          fi
-          python scripts/release_workspace.py "${ARGS[@]}"
+          RELEASE: ${{ steps.prepare.outputs.release }}
+        run: python scripts/release_workspace.py --execute-release "$RELEASE" --target-branch "$TARGET_BRANCH"
