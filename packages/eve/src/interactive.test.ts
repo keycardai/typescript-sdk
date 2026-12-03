@@ -383,7 +383,7 @@ describe("interactive background access", () => {
             await authorize(unchecked);
             expect(await tokens.list(PRINCIPAL_KEY)).toContainEqual(verified);
           }
-          throw new RefreshGrantError("invalid_grant", "session ended", {});
+          throw new RefreshGrantError("invalid_grant", "session ended", { retryable: false });
         },
       },
     });
@@ -462,7 +462,7 @@ describe("interactive background access", () => {
         ...foregroundFlow,
         async refresh(options) {
           if (!("clientSecret" in options) || options.clientSecret !== "foreground-secret") {
-            throw new RefreshGrantError("invalid_client", "client authentication required", {});
+            throw new RefreshGrantError("invalid_client", "client authentication required", { retryable: false });
           }
           return foregroundFlow.refresh!(options);
         },
