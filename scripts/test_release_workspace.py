@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, call, patch
 
-from release_workspace import execute_releases, plan_releases
+from release_workspace import execute_releases, main, plan_releases
 
 
 OAUTH = "@keycardai/oauth"
@@ -88,6 +88,33 @@ class ReleasePlanTests(unittest.TestCase):
         self.assertEqual(express["increment"], "auto")
         self.assertEqual(express["dependency_bumps"], {OAUTH: "^0.44.0"})
         self.assertEqual(plan["keycardai-a2a"]["dependency_bumps"], {OAUTH: "^0.44.0", EXPRESS: "^1.0.0"})
+
+    def test_manual_cascade_previews_dependent_scoped_feature(self):
+        def preview(pkg, tags, increment="auto"):
+            return {
+                ("keycardai-oauth", "minor"): "0.44.0",
+                ("keycardai-express", "auto"): "0.13.0",
+                ("keycardai-unrelated", "auto"): "1.1.0",
+            }.get((pkg["package_name"], increment))
+
+        with (
+            patch("sys.argv", [
+                "release_workspace.py", "--package-name", "keycardai-oauth",
+                "--package-dir", "packages/oauth", "--increment", "minor",
+            ]),
+            patch("release_workspace.pull_branch", return_value=True),
+            patch("release_workspace.run", return_value=""),
+            patch("release_workspace.load_workspace", return_value=self.packages),
+            patch("release_workspace.historical_ranges", return_value=self.previous),
+            patch("release_workspace.next_version", side_effect=preview),
+            patch("release_workspace.execute_releases") as execute,
+        ):
+            main()
+
+        plan = {release["package_name"]: release for release in execute.call_args.args[0]}
+        self.assertEqual(plan["keycardai-express"]["version"], "0.13.0")
+        self.assertEqual(plan["keycardai-a2a"]["dependency_bumps"], {OAUTH: "^0.44.0", EXPRESS: "^0.13.0"})
+        self.assertNotIn("keycardai-unrelated", plan)
 
     def test_execution_waits_for_upstream_publish_before_dependent_bump(self):
         plan = plan_releases(self.packages, self.previous, {OAUTH: "0.44.0"})

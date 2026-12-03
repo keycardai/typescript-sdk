@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import time
+from functools import partial
 from pathlib import Path
 
 from bump_package import bump_package, get_configured_version, pull_branch
@@ -67,7 +68,9 @@ def dependency_order(packages):
             deps.difference_update(ready)
 
 
-def plan_releases(packages, previous, next_versions, *, allowed=None, catch_up=True):
+def plan_releases(
+    packages, previous, next_versions, *, allowed=None, catch_up=True, preview_dependent=None
+):
     """Use planned upstream versions so each affected edge is evaluated once."""
     versions = {name: pkg["version"] for name, pkg in packages.items()}
     planned = []
@@ -84,6 +87,8 @@ def plan_releases(packages, previous, next_versions, *, allowed=None, catch_up=T
         }
         version = next_versions.get(name)
         increment = "auto"
+        if version is None and bumps and preview_dependent is not None:
+            version = preview_dependent(pkg)
         if version is None and bumps:
             major, minor, patch = version_parts(pkg["version"])
             version = f"{major}.{minor}.{patch + 1}"
@@ -215,6 +220,7 @@ def main():
     releases = plan_releases(
         packages, historical_ranges(packages, tags), versions,
         allowed=allowed, catch_up=not args.package_name,
+        preview_dependent=partial(next_version, tags=tags) if args.package_name else None,
     )
     if args.dry_run:
         for release in releases:
