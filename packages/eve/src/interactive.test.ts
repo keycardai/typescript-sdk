@@ -341,6 +341,59 @@ describe("interactive background access", () => {
     expect(await tokens.list(PRINCIPAL_KEY)).toEqual([]);
   });
 
+  it.each([false, true])("row 36: refuses unchecked grants during a checked refresh (prior writer=%s)", async (priorWriter) => {
+    const tokens = memoryAuthorizedTokenStore();
+    const verified = {
+      ...foreground,
+      subject: ZONE_USER,
+      expiresAt: Date.now() + 30_000,
+      refreshToken: "checked-refresh",
+    };
+    await tokens.put(PRINCIPAL_KEY, verified);
+    const unchecked = interactive({
+      resource: CALENDAR,
+      connectionName: "Unchecked background",
+      background: true,
+      tokens,
+      flow: recordingFlow({
+        completion: {
+          accessToken: "unchecked-token",
+          tokenType: "Bearer",
+          scope: ["calendar.read", "docs.read", "offline_access"],
+          refreshToken: "unchecked-refresh",
+        },
+      }),
+    });
+    const checked = interactive({
+      resource: CALENDAR,
+      expectedSubject: () => ZONE_USER,
+      tokens,
+      flow: {
+        ...recordingFlow(),
+        async refresh() {
+          if (priorWriter) {
+            const { subject: _subject, ...unverified } = verified;
+            await tokens.put(PRINCIPAL_KEY, {
+              ...unverified,
+              accessToken: "unchecked-token",
+              refreshToken: "unchecked-refresh",
+              background: true,
+            });
+          } else {
+            await authorize(unchecked);
+            expect(await tokens.list(PRINCIPAL_KEY)).toContainEqual(verified);
+          }
+          throw new RefreshGrantError("invalid_grant", "session ended", {});
+        },
+      },
+    });
+
+    await expect(checked.getToken({ principal: userPrincipal(), connection })).rejects.toMatchObject({
+      name: "ConnectionAuthorizationRequiredError",
+    });
+    expect(await tokens.list(PRINCIPAL_KEY)).toMatchObject([{ accessToken: "unchecked-token" }]);
+  });
+
   it("row 72: replaces a grant with the union of coverage for both connections", async () => {
     const tokens = memoryAuthorizedTokenStore();
     await tokens.put(PRINCIPAL_KEY, foreground);

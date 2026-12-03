@@ -594,6 +594,7 @@ export function interactive(
   const refreshGrant = async (
     principal: string,
     grant: AuthorizedGrant & { refreshToken: string },
+    serves: (candidate: AuthorizedGrant) => boolean,
   ): Promise<AuthorizedGrant> => {
     let response: TokenResponse;
     try {
@@ -618,10 +619,16 @@ export function interactive(
         const current = (await tokens.list(principal)).find(
           (candidate) => candidate.id === grant.id,
         );
-        if (current && current.refreshToken !== grant.refreshToken) {
-          return current;
+        if (
+          current &&
+          (current.refreshToken !== grant.refreshToken ||
+            current.subject !== grant.subject ||
+            current.clientId !== grant.clientId)
+        ) {
+          if (serves(current) && !expired(current, Date.now())) return current;
+        } else {
+          await tokens.remove(principal, grant.id);
         }
-        await tokens.remove(principal, grant.id);
         throw new AuthorizationRequiredError(connectionName, {
           message:
             `Connection "${connectionName}" requires authorization: the zone refused to ` +
@@ -671,15 +678,11 @@ export function interactive(
       // With a check, a grant is covered only when it was verified as the
       // user this principal must be; no expected value covers no grant, so
       // the turn parks and startAuthorization reports why.
-      const served = expectedSubject
-        ? (grant: AuthorizedGrant): boolean =>
-            covers(grant) &&
-            expected !== undefined &&
-            grant.subject === expected
-        : covers;
-      const held = (await tokens.list(key)).filter(
-        (grant) => served(grant) && (!background || grant.background === true),
-      );
+      const serves = (grant: AuthorizedGrant): boolean =>
+        covers(grant) &&
+        (!expectedSubject || (expected !== undefined && grant.subject === expected)) &&
+        (!background || grant.background === true);
+      const held = (await tokens.list(key)).filter(serves);
       // A grant is usable while its access token is live or while it holds a
       // refresh token that can mint a new one; an expired grant with no refresh
       // token is dead.
@@ -691,10 +694,11 @@ export function interactive(
         throw new AuthorizationRequiredError(connectionName);
       }
       if (nearExpiry(grant, now) && grant.refreshToken && flow.refresh) {
-        grant = await refreshGrant(key, {
-          ...grant,
-          refreshToken: grant.refreshToken,
-        });
+        grant = await refreshGrant(
+          key,
+          { ...grant, refreshToken: grant.refreshToken },
+          serves,
+        );
       } else if (expired(grant, now)) {
         // Expired, and this flow cannot refresh it.
         await tokens.remove(key, grant.id);
@@ -713,7 +717,7 @@ export function interactive(
       if (background) {
         const candidates = (await tokens.list(storeKey(principal))).filter(
           (grant) =>
-            (!expectedSubject || grant.subject === expected) &&
+            grant.subject === expected &&
             grant.resources.some((resource) => resources.includes(resource)),
         );
         replacing = candidates.find(covers) ?? candidates[0];
@@ -822,18 +826,19 @@ export function interactive(
         subject = await verifySignedInUser(response.accessToken, expected);
       }
 
+      const key = storeKey(principal);
+      const replacement = background && typeof resume.replacementGrantId === "string"
+        ? (await tokens.list(key)).find((stored) => stored.id === resume.replacementGrantId)
+        : undefined;
       const grant = grantFromResponse(response, {
-        id:
-          background && typeof resume.replacementGrantId === "string"
-            ? resume.replacementGrantId
-            : crypto.randomUUID(),
+        id: replacement && replacement.subject === subject ? replacement.id : crypto.randomUUID(),
         clientId,
         resources: resume.resources.length > 0 ? resume.resources : resources,
         scopes: authScopes,
         background: approved,
         ...(subject !== undefined ? { subject } : {}),
       });
-      await tokens.put(storeKey(principal), grant);
+      await tokens.put(key, grant);
       return toTokenResult(grant);
     },
     /**
