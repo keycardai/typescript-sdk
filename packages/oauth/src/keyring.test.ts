@@ -616,6 +616,38 @@ describe('JWKSOAuthKeyring', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['n', 'e'])('returns the usable RSA key when a preceding same-kid RSA entry has an empty %s', async (member) => {
+      setupMocks();
+      mockFetch.mockResolvedValue(jwksResponse([{ ...RSA_PUBLIC_JWK, [member]: '' }, RSA_PUBLIC_JWK]));
+      const keyring = new JWKSOAuthKeyring();
+
+      const key = await keyring.key(TEST_ISSUER, TEST_KID);
+      await expect(crypto.subtle.exportKey('jwk', key)).resolves.toMatchObject({
+        n: RSA_PUBLIC_JWK.n,
+        e: RSA_PUBLIC_JWK.e,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns the usable RSA key after an earlier same-kid RSA entry fails to import', async () => {
+      setupMocks();
+      const kid = 'k1';
+      const rsa = { ...RSA_PUBLIC_JWK, kid, alg: 'RS256' };
+      const unimportable = { ...rsa, e: 'Aw' };
+      mockFetch.mockResolvedValue(jwksResponse([unimportable, rsa]));
+      const importKey = jest.spyOn(crypto.subtle, 'importKey')
+        .mockRejectedValueOnce(new DOMException('Cannot import JWK', 'DataError'));
+      try {
+        const key = await new JWKSOAuthKeyring().key(TEST_ISSUER, kid);
+        await expect(crypto.subtle.exportKey('jwk', key)).resolves.toMatchObject({ n: rsa.n, e: rsa.e });
+        expect(importKey).toHaveBeenNthCalledWith(1, 'jwk', unimportable, expect.any(Object), true, ['verify']);
+        expect(importKey).toHaveBeenNthCalledWith(2, 'jwk', rsa, expect.any(Object), true, ['verify']);
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      } finally {
+        importKey.mockRestore();
+      }
+    });
+
     it('still fails the fetch for a document without a keys array', async () => {
       setupMocks();
       mockFetch.mockResolvedValue(new Response(JSON.stringify({ key: [RSA_PUBLIC_JWK] })));

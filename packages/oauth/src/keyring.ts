@@ -52,8 +52,8 @@ const JWKSchema = z.object({
 });
 
 const RSAJWKSchema = JWKSchema.extend({
-  n: z.string(),
-  e: z.string(),
+  n: z.string().min(1),
+  e: z.string().min(1),
 });
 
 // The verifier implements RS256 only, so an entry is usable when it is an RSA
@@ -273,30 +273,35 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
           this.#jwksCache.delete(jwksUri);
           entry = undefined;
         }
-        let jwk = entry?.value.keys.find((jwk) => jwk.kid === kid);
-        if (!jwk && (!entry || Date.now() - entry.fetchedAt >= this.#jwksRefetchCooldownMs)) {
+        const matchesKid = (jwk: UsableJWK) => jwk.kid === kid;
+        let candidates = entry?.value.keys.filter(matchesKid) ?? [];
+        if (candidates.length === 0 && (!entry || Date.now() - entry.fetchedAt >= this.#jwksRefetchCooldownMs)) {
           const jwkSet = await this.#fetchJwks(issuer, jwksUri, started);
-          jwk = jwkSet.keys.find((jwk) => jwk.kid === kid);
+          candidates = jwkSet.keys.filter(matchesKid);
         }
-        if (!jwk) {
+        if (candidates.length === 0) {
           throw new JWKSKeyNotFoundError(`Failed to find key "${kid}" of "${issuer}"`);
         }
 
-        // An entry that passed the schema but the runtime refuses to import is
-        // unusable like any skipped entry: the kid is not found.
-        let key: CryptoKey;
-        try {
-          key = await crypto.subtle.importKey(
-            'jwk',
-            jwk,
-            {
-              name: 'RSASSA-PKCS1-v1_5',
-              hash: { name: 'SHA-256' },
-            },
-            true,
-            ['verify'],
-          );
-        } catch {
+        let key: CryptoKey | undefined;
+        for (const jwk of candidates) {
+          try {
+            key = await crypto.subtle.importKey(
+              'jwk',
+              jwk,
+              {
+                name: 'RSASSA-PKCS1-v1_5',
+                hash: { name: 'SHA-256' },
+              },
+              true,
+              ['verify'],
+            );
+            break;
+          } catch {
+            continue;
+          }
+        }
+        if (!key) {
           throw new JWKSKeyNotFoundError(`Failed to find a usable key "${kid}" of "${issuer}"`);
         }
 
