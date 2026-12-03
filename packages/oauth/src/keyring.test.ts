@@ -520,7 +520,7 @@ describe('JWKSOAuthKeyring', () => {
     });
   });
 
-  describe('key sets with entries the keyring cannot use (jwks-caching rows 21 to 23)', () => {
+  describe('key sets with entries the keyring cannot use (jwks-caching rows 21 to 23a)', () => {
     // An ML-DSA-44 public key (RFC 9964 AKP); the keyring never decodes `pub`.
     const AKP_KID = 'pq-key-1';
     const AKP_PUBLIC_JWK = { kty: 'AKP', alg: 'ML-DSA-44', kid: AKP_KID, use: 'sig', pub: 'A'.repeat(1750) };
@@ -578,12 +578,21 @@ describe('JWKSOAuthKeyring', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
-    it('finds a usable entry when an unusable entry shares its kid', async () => {
+    it('row 23a: returns the RSA key when a preceding AKP entry shares its kid', async () => {
       setupMocks();
-      mockFetch.mockResolvedValue(jwksResponse([{ ...AKP_PUBLIC_JWK, kid: TEST_KID }, RSA_PUBLIC_JWK]));
+      const kid = 'k1';
+      const rsa = { ...RSA_PUBLIC_JWK, kid, alg: 'RS256' };
+      mockFetch.mockResolvedValue(jwksResponse([{ ...AKP_PUBLIC_JWK, kid }, rsa]));
       const keyring = new JWKSOAuthKeyring();
 
-      await expect(keyring.key(TEST_ISSUER, TEST_KID)).resolves.toBeDefined();
+      const key = await keyring.key(TEST_ISSUER, kid);
+      await expect(crypto.subtle.exportKey('jwk', key)).resolves.toMatchObject({
+        kty: rsa.kty,
+        alg: rsa.alg,
+        n: rsa.n,
+        e: rsa.e,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
     it('still fails the fetch for a document without a keys array', async () => {
