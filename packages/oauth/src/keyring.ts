@@ -52,20 +52,36 @@ const JWKSchema = z.object({
 });
 
 const RSAJWKSchema = JWKSchema.extend({
-  n: z.string(),
-  e: z.string(),
+  n: z.string().min(1),
+  e: z.string().min(1),
 });
 
-const ECJWKSchema = JWKSchema.extend({
-  crv: z.string(),
-  x: z.string(),
-  y: z.string(),
+// The verifier implements RS256 only, so an entry is usable when it is an RSA
+// signing key whose `alg`, if present, is RS256.
+const UsableJWKSchema = RSAJWKSchema.extend({
+  kty: z.literal("RSA"),
+  alg: z.literal("RS256").optional(),
+  use: z.literal("sig").optional(),
+});
+type UsableJWK = z.infer<typeof UsableJWKSchema>;
+
+// The document must be an object with a `keys` array; each entry is checked on
+// its own so that a key of another type (AKP, OKP, EC, an unregistered `kty`)
+// or a malformed entry is skipped instead of failing the whole set.
+const JWKSetDocumentSchema = z.object({
+  keys: z.array(z.unknown()),
 });
 
-const JWKSetSchema = z.object({
-  keys: z.array(z.union([RSAJWKSchema, ECJWKSchema])),
-});
-type JWKSet = z.infer<typeof JWKSetSchema>;
+type JWKSet = { keys: UsableJWK[] };
+
+function usableKeys(entries: unknown[]): UsableJWK[] {
+  const keys: UsableJWK[] = [];
+  for (const entry of entries) {
+    const parsed = UsableJWKSchema.safeParse(entry);
+    if (parsed.success) keys.push(parsed.data);
+  }
+  return keys;
+}
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -250,33 +266,46 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
       return inflight;
     }
 
-    const promise = (async () => {
+    const promise = Promise.resolve().then(async () => {
       try {
         let entry = this.#jwksCache.get(jwksUri);
         if (entry && Date.now() >= entry.expiresAt) {
           this.#jwksCache.delete(jwksUri);
           entry = undefined;
         }
-        let jwk = entry?.value.keys.find((jwk) => jwk.kid === kid);
-        if (!jwk && (!entry || Date.now() - entry.fetchedAt >= this.#jwksRefetchCooldownMs)) {
+        const matchesKid = (jwk: UsableJWK) => jwk.kid === kid;
+        let candidates = entry?.value.keys.filter(matchesKid) ?? [];
+        if (candidates.length === 0 && (!entry || Date.now() - entry.fetchedAt >= this.#jwksRefetchCooldownMs)) {
           const jwkSet = await this.#fetchJwks(issuer, jwksUri, started);
-          jwk = jwkSet.keys.find((jwk) => jwk.kid === kid);
+          candidates = jwkSet.keys.filter(matchesKid);
         }
-        if (!jwk) {
+        if (candidates.length === 0) {
           throw new JWKSKeyNotFoundError(`Failed to find key "${kid}" of "${issuer}"`);
         }
 
-        // TODO: make this more robust to uses and algs
-        const key = await crypto.subtle.importKey(
-          'jwk',
-          jwk,
-          {
-            name: 'RSASSA-PKCS1-v1_5',
-            hash: { name: 'SHA-256' },
-          },
-          true,
-          ['verify'],
-        );
+        let key: CryptoKey | undefined;
+        let cause: DOMException | undefined;
+        for (const jwk of candidates) {
+          try {
+            key = await crypto.subtle.importKey(
+              'jwk',
+              jwk,
+              {
+                name: 'RSASSA-PKCS1-v1_5',
+                hash: { name: 'SHA-256' },
+              },
+              true,
+              ['verify'],
+            );
+            break;
+          } catch (error) {
+            if (!(error instanceof DOMException)) throw error;
+            cause ??= error;
+          }
+        }
+        if (!key) {
+          throw new JWKSKeyNotFoundError(`Failed to find a usable key "${kid}" of "${issuer}"`, { cause });
+        }
 
         if (started === this.#generation) {
           this.#keyCache.set(cacheKey, {
@@ -290,7 +319,7 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
       } finally {
         if (started === this.#generation) this.#keyInflight.delete(cacheKey);
       }
-    })();
+    });
 
     if (started === this.#generation) this.#keyInflight.set(cacheKey, promise);
     return promise;
@@ -335,9 +364,9 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
         } catch (cause) {
           throw new JWKSFetchError(message, { retryable: false, cause });
         }
-        const parsed = JWKSetSchema.safeParse(document);
+        const parsed = JWKSetDocumentSchema.safeParse(document);
         if (!parsed.success) throw new JWKSFetchError(message, { retryable: false, cause: parsed.error });
-        const jwkSet = parsed.data;
+        const jwkSet: JWKSet = { keys: usableKeys(parsed.data.keys) };
         const now = Date.now();
         if (started === this.#generation) {
           this.#jwksCache.set(jwksUri, {
