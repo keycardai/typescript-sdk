@@ -1,3 +1,6 @@
+## 2.3.0-keycardai-mcp (2026-12-03)
+- feat(mcp): add opt-in token introspection to requireBearerAuth (#507)
+
 ## 2.2.1-keycardai-mcp (2026-12-03)
 - fix(mcp): keep writes to req.auth when a resource is bound (#490)
 
