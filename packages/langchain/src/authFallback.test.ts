@@ -100,6 +100,20 @@ const denied = () =>
   });
 
 describe("sign-in without a checkpointer", () => {
+  it.each([false, true])("rows 69-70: fallback carries only enabled background intent (expired=%s)", async (expired) => {
+    const identity = expired
+      ? Access.onBehalfOf(jwtWithExp(Math.floor(Date.now() / 1000) - 60))
+      : undefined;
+    const options = { client: recordingZoneClient(), signInUrl: SIGN_IN };
+    const ordinary = await fallbackRun(options, identity);
+    const disabled = await fallbackRun({ ...options, background: false }, identity);
+    const enabled = await fallbackRun({ ...options, background: true }, identity);
+
+    expect(ordinary.message.content).not.toContain("background:");
+    expect(disabled.message.content).toBe(ordinary.message.content);
+    expect(enabled.message.content).toBe(`${ordinary.message.content}\nbackground: true`);
+  });
+
   it("hands the model failed tool output instead of pausing the run", async () => {
     const client = recordingZoneClient();
     const run = await fallbackRun({

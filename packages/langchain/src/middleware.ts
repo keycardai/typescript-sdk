@@ -135,6 +135,7 @@ interface AuthFallbackFields {
   reason: SignInRequiredInterrupt["reason"] | "consent_required";
   url: string;
   tool: string;
+  background?: true;
 }
 
 /**
@@ -544,6 +545,7 @@ class Grant {
           reason: payload.reason,
           url: payload.sign_in_url,
           tool: toolName,
+          ...(payload.background === true ? { background: true } : {}),
         }
       : {
           kind: payload.type,
@@ -578,7 +580,8 @@ class Grant {
         `Tell the user to open the URL above to ${action}. Copy it into your ` +
         "reply exactly as written, character for character: do not shorten it, " +
         "rewrite it, wrap it in other text, or describe it in words. Then ask " +
-        `the user to tell you once they are done, and call ${fields.tool} again.`,
+        `the user to tell you once they are done, and call ${fields.tool} again.` +
+        (fields.background === true ? "\nbackground: true" : ""),
       name: fields.tool,
       tool_call_id: toolCall.id ?? "",
       status: "error",
