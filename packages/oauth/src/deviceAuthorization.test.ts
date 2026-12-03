@@ -12,6 +12,7 @@ import {
   type DeviceAuthorization,
 } from './deviceAuthorization.js';
 import type { ApplicationCredential, ClientAuthentication } from './credentials.js';
+import { refreshAuthorization } from './webApp.js';
 import { ConfigurationError, DeviceGrantError, DevicePollError, HTTPError, OAuthError, PERMANENT_ERROR_CODES } from './errors.js';
 import { WebIdentity } from './server/webIdentity.js';
 import { WorkloadIdentity } from './server/workloadIdentity.js';
@@ -225,6 +226,24 @@ describe('device authorization grant', () => {
   });
 
   describe('requestDeviceAuthorization', () => {
+    it.each([
+      { scopes: ['openid', 'offline_access'], expected: ['openid offline_access'] },
+      { scopes: ['openid'], expected: ['openid'] },
+      { scopes: [], expected: [] },
+      { expected: [] },
+    ])('row 39: sends offline_access only when listed ($scopes)', async ({ scopes, expected }) => {
+      const calls = mockFetch({ device: json(200, DEVICE_RESPONSE) });
+
+      await requestDeviceAuthorization(ISSUER, {
+        clientId: 'c',
+        metadata: METADATA,
+        ...(scopes === undefined ? {} : { scopes }),
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0].body.getAll('scope')).toEqual(expected);
+    });
+
     it('sends the credential headers and form fields, a space-joined scope, and one resource per entry', async () => {
       const credential = fakeCredential();
       const calls = mockFetch({ device: json(200, DEVICE_RESPONSE) });
@@ -636,6 +655,37 @@ describe('device authorization grant', () => {
   });
 
   describe('pollDeviceToken', () => {
+    it.each([
+      ['openid offline_access', ['openid', 'offline_access']],
+      ['openid', ['openid']],
+    ])('row 40: polling reports granted scope %s, independently of refresh token', async (scope, expected) => {
+      mockFetch({ polls: [json(200, { ...TOKEN_BODY, scope })] });
+
+      const result = await pollDeviceToken(ISSUER, { clientId: 'c', authorization: authorization(), metadata: METADATA });
+
+      expect(result.refreshToken).toBe('refresh-1');
+      expect(result.scope).toEqual(expected);
+    });
+
+    it('row 41: refreshing a device grant leaves omitted scope unset', async () => {
+      const calls = mockFetch({
+        polls: [token, json(200, { access_token: 'renewed', refresh_token: 'rotated' })],
+      });
+      const grant = await pollDeviceToken(ISSUER, { clientId: 'c', authorization: authorization(), metadata: METADATA });
+      expect(grant.scope).toEqual(['openid', 'profile']);
+
+      const result = await refreshAuthorization(ISSUER, {
+        metadata: METADATA, clientId: 'c', refreshToken: grant.refreshToken!, scopes: ['offline_access'],
+      });
+
+      expect(calls).toHaveLength(2);
+      expect(calls[1].body.get('grant_type')).toBe('refresh_token');
+      expect(calls[1].body.getAll('scope')).toEqual(['offline_access']);
+      expect(result.accessToken).toBe('renewed');
+      expect(result.refreshToken).toBe('rotated');
+      expect(result.scope).toBeUndefined();
+    });
+
     it('discovers the token endpoint when no metadata is supplied', async () => {
       const calls = mockFetch({ discovery: json(200, METADATA), polls: [token] });
 
