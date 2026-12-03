@@ -74,6 +74,7 @@ describe('JSON Web Token Verifier', () => {
     expect(authInfo).toStrictEqual({
       token,
       clientId: 's6BhdRkqt3',
+      issuer: 'https://auth.example.com',
       resource: new URL('https://api.example.com'),
       scopes: ['profile', 'reademail'],
       aud: ['https://api.example.com/'],
@@ -84,6 +85,7 @@ describe('JSON Web Token Verifier', () => {
     // bearer token and keeps every other field.
     const shown = {
       clientId: 's6BhdRkqt3',
+      issuer: 'https://auth.example.com',
       resource: new URL('https://api.example.com'),
       scopes: ['profile', 'reademail'],
       expiresAt: Math.floor(now / 1000) + 3600,

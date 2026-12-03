@@ -7,6 +7,7 @@ import { resolveResourceBinding, validateAudience, warnLegacy, zoneIssuers, type
 
 export class JWTOAuthTokenVerifier implements OAuthTokenVerifier {
   #verifier: OAuthTokenVerifier;
+  readonly isMultiZone: boolean;
 
   constructor(keyring: OAuthKeyring, options: JWTVerifierOptions & ResourceBindingOptions) {
     const binding = resolveResourceBinding(options);
@@ -17,13 +18,15 @@ export class JWTOAuthTokenVerifier implements OAuthTokenVerifier {
     if (binding.mode === "shared" && typeof options.issuers !== "string") {
       throw new ConfigurationError("Shared discovery requires a single base issuer URL");
     }
+    const issuers = binding.mode === "shared"
+      ? [...zoneIssuers(binding, options.issuers as string).values()]
+      : options.issuers;
     this.#verifier = makeJWTAccessTokenVerifier(keyring, {
       ...options,
-      issuers: binding.mode === "shared"
-        ? [...zoneIssuers(binding, options.issuers as string).values()]
-        : options.issuers,
+      issuers,
       audiences: binding.mode === "single" ? binding.identifier.value : options.audiences,
     }, binding.mode === "single" || binding.mode === "shared" ? binding.identifier.value : undefined);
+    this.isMultiZone = typeof issuers !== "string" && new Set(issuers).size > 1;
     if (binding.mode === "legacy") {
       warnLegacy("JWTOAuthTokenVerifier", options.audiences);
     }
@@ -48,6 +51,7 @@ export function makeJWTAccessTokenVerifier(
       // The verifier rejects missing `client_id` before we reach here, so the
       // cast is safe; the guard is gone.
       clientId: claims.client_id as string,
+      issuer: claims.iss,
       resource: toResourceUrl(resourceIdentifier ?? claims.aud),
       scopes: claims.scope ? claims.scope.split(" ") : [],
       expiresAt: claims.exp,
