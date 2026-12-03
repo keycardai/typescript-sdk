@@ -70,13 +70,13 @@ class BumpPackageTest(unittest.TestCase):
         )
 
     @patch("bump_package.run_command")
-    def test_pull_branch_fetches_and_resets_requested_branch(self, run_command) -> None:
+    def test_pull_branch_fetches_tags_and_resets_requested_branch(self, run_command) -> None:
         run_command.side_effect = [(0, "", ""), (0, "", "")]
 
         self.assertTrue(bump_package.pull_branch("release/mcp-v1"))
         self.assertEqual(
             run_command.call_args_list[0].args[0],
-            ["git", "fetch", "origin", "release/mcp-v1"],
+            ["git", "fetch", "--tags", "origin", "release/mcp-v1"],
         )
         self.assertEqual(
             run_command.call_args_list[1].args[0],

@@ -9,13 +9,10 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: release-${{ github.ref_name }}
-  cancel-in-progress: false
-
 jobs:
   bump-packages:
     if: ${{ !startsWith(github.event.head_commit.message, 'bump:') }}
+    # The reusable workflow holds the same release lock as manual dispatches.
     permissions:
       contents: write
       pull-requests: write

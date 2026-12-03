@@ -30,6 +30,11 @@ on:
           - minor
           - patch
 
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   plan:
     runs-on: ubuntu-latest
