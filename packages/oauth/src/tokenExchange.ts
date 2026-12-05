@@ -55,7 +55,7 @@ export interface TokenExchangeRequest {
 /**
  * A token endpoint response. `deserializeTokenResponse` returns a value that
  * `util.inspect` and `console.log` print without `accessToken`,
- * `refreshToken`, and `idToken`. `JSON.stringify` writes them.
+ * `refreshToken`, `idToken`, `userId`, and `username`. JSON retains them.
  */
 export interface TokenResponse {
   accessToken: string;
@@ -66,6 +66,9 @@ export interface TokenResponse {
   issuedTokenType?: string;
   /** OIDC ID token, present when the request includes the appropriate scopes. */
   idToken?: string;
+  userId?: string;
+  username?: string;
+  method?: unknown;
 }
 
 export interface TokenExchangeClientOptions extends TokenEndpointCacheOptions {
@@ -152,7 +155,13 @@ export function deserializeTokenResponse(json: Record<string, unknown>): TokenRe
     response.scope = json.scope.split(" ").filter(Boolean);
   }
 
-  return omitWhenPrinted(response, "TokenResponse", ["accessToken", "refreshToken", "idToken"]);
+  if ("user_id" in json) response.userId = json.user_id as string;
+  if ("username" in json) response.username = json.username as string;
+  if ("method" in json) response.method = json.method;
+
+  return omitWhenPrinted(response, "TokenResponse", [
+    "accessToken", "refreshToken", "idToken", "userId", "username", "method",
+  ]);
 }
 
 /**

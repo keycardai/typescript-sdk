@@ -60,6 +60,11 @@
       "require": "./dist/cjs/tokenExchange.js",
       "types": "./dist/esm/tokenExchange.d.ts"
     },
+    "./credentialPlacement": {
+      "import": "./dist/esm/credentialPlacement.js",
+      "require": "./dist/cjs/credentialPlacement.js",
+      "types": "./dist/esm/credentialPlacement.d.ts"
+    },
     "./credentials": {
       "import": "./dist/esm/credentials.js",
       "require": "./dist/cjs/credentials.js",

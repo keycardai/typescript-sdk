@@ -69,6 +69,13 @@ export type {
   ImpersonateRequest,
 } from "./tokenExchange.js";
 export { ClientCredentialsClient } from "./clientCredentials.js";
+export {
+  applyCredential, CredentialPlacementError, defaultAllowHeader, defaultAllowRedirect, placeCredential,
+} from "./credentialPlacement.js";
+export type {
+  ApplyCredentialOptions, CredentialField, CredentialPlacement, CredentialPlacementReason,
+  PlaceCredentialOptions,
+} from "./credentialPlacement.js";
 export type {
   ClientCredentialsRequest,
   ClientCredentialsClientOptions,
