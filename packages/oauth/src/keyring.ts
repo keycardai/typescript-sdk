@@ -1,4 +1,5 @@
 import { z } from "zod";
+import base64url from "./base64url.js";
 import { fetchAuthorizationServerMetadata } from "./discovery.js";
 import {
   HTTPError,
@@ -9,11 +10,22 @@ import {
   OAuthError,
   ResponseBodyTooLargeError,
 } from "./errors.js";
+import {
+  EC_IMPORT_PARAMS,
+  ML_DSA_PUBLIC_KEY_BYTES,
+  RSA_IMPORT_PARAMS,
+  SUPPORTED_JWT_ALGORITHMS,
+  importMlDsaPublicKey,
+  isJwtAlgorithm,
+  supportsMlDsa,
+  type JwtAlgorithm,
+} from "./jwt/algorithms.js";
 import { isTransientMetadataFailure, MetadataRetryCache } from "./metadataRetry.js";
 import { discardResponseBody, readResponseText } from "./responseBody.js";
 
 export interface OAuthKeyring {
-  key(issuer: string, kid: string): Promise<CryptoKey>
+  /** Resolve a key for the requested JWT algorithm. JWKSOAuthKeyring defaults to RS256. */
+  key(issuer: string, kid: string, alg?: string): Promise<CryptoKey>
 }
 
 export type IdentifiableKey = {
@@ -45,29 +57,36 @@ export interface JWKSOAuthKeyringOptions {
 }
 
 const JWKSchema = z.object({
-  kty: z.string(),
-  alg: z.string().optional(),
-  use: z.string().optional(),
+  use: z.literal("sig").optional(),
   kid: z.string().optional(),
 });
 
 const RSAJWKSchema = JWKSchema.extend({
+  kty: z.literal("RSA"),
+  alg: z.literal("RS256").optional(),
   n: z.string().min(1),
   e: z.string().min(1),
 });
 
-// The verifier implements RS256 only, so an entry is usable when it is an RSA
-// signing key whose `alg`, if present, is RS256.
-const UsableJWKSchema = RSAJWKSchema.extend({
-  kty: z.literal("RSA"),
-  alg: z.literal("RS256").optional(),
-  use: z.literal("sig").optional(),
+const ECJWKSchema = JWKSchema.extend({
+  kty: z.literal("EC"),
+  alg: z.literal("ES256").optional(),
+  crv: z.literal("P-256"),
+  x: z.string().min(1),
+  y: z.string().min(1),
 });
-type UsableJWK = z.infer<typeof UsableJWKSchema>;
 
-// The document must be an object with a `keys` array; each entry is checked on
-// its own so that a key of another type (AKP, OKP, EC, an unregistered `kty`)
-// or a malformed entry is skipped instead of failing the whole set.
+const AKPJWKSchema = JWKSchema.extend({
+  kty: z.literal("AKP"),
+  alg: z.enum(["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]),
+  pub: z.string(),
+  priv: z.undefined().optional(),
+});
+
+const UsableJWKSchema = z.discriminatedUnion("kty", [RSAJWKSchema, ECJWKSchema, AKPJWKSchema]);
+type UsableJWK = z.infer<typeof RSAJWKSchema> | z.infer<typeof ECJWKSchema> |
+  (Omit<z.infer<typeof AKPJWKSchema>, "pub"> & { pub: ArrayBuffer });
+
 const JWKSetDocumentSchema = z.object({
   keys: z.array(z.unknown()),
 });
@@ -78,9 +97,35 @@ function usableKeys(entries: unknown[]): UsableJWK[] {
   const keys: UsableJWK[] = [];
   for (const entry of entries) {
     const parsed = UsableJWKSchema.safeParse(entry);
-    if (parsed.success) keys.push(parsed.data);
+    if (!parsed.success) continue;
+    const jwk = parsed.data;
+    if (jwk.kty !== "AKP") {
+      keys.push(jwk);
+      continue;
+    }
+    const size = ML_DSA_PUBLIC_KEY_BYTES[jwk.alg];
+    if (jwk.pub.length !== Math.ceil(size * 4 / 3) || !/^[A-Za-z0-9_-]+$/.test(jwk.pub)) continue;
+    const pub = base64url.decode(jwk.pub);
+    if (pub.byteLength === size && base64url.encode(pub) === jwk.pub) {
+      keys.push({ ...jwk, pub });
+    }
   }
   return keys;
+}
+
+function jwkAlgorithm(jwk: UsableJWK): JwtAlgorithm {
+  if (jwk.kty === "RSA") return "RS256";
+  if (jwk.kty === "EC") return "ES256";
+  return jwk.alg;
+}
+
+async function importVerificationKey(jwk: UsableJWK): Promise<CryptoKey | undefined> {
+  if (jwk.kty === "AKP") {
+    if (!(await supportsMlDsa(jwk.alg))) return undefined;
+    return importMlDsaPublicKey(crypto.subtle, jwk.alg, jwk.pub);
+  }
+  const params = jwk.kty === "RSA" ? RSA_IMPORT_PARAMS : EC_IMPORT_PARAMS;
+  return crypto.subtle.importKey("jwk", jwk, params, true, ["verify"]);
 }
 
 // ---------------------------------------------------------------------------
@@ -108,8 +153,8 @@ function assertSameOrigin(issuer: string, jwksUri: string): void {
   }
 }
 
-function keyCacheKey(issuer: string, kid: string): string {
-  return `${issuer}::${kid}`;
+function keyCacheKey(issuer: string, kid: string, alg: JwtAlgorithm): string {
+  return JSON.stringify([issuer, kid, alg]);
 }
 
 // ---------------------------------------------------------------------------
@@ -148,23 +193,27 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
       options?.jwksRefetchCooldownMs ?? DEFAULT_JWKS_REFETCH_COOLDOWN_MS;
   }
 
-  async key(issuer: string, kid: string): Promise<CryptoKey> {
+  async key(issuer: string, kid: string, alg: string = "RS256"): Promise<CryptoKey> {
+    if (!isJwtAlgorithm(alg)) {
+      throw new JWKSKeyNotFoundError(`Failed to find a usable key "${kid}" of "${issuer}" for "${alg}"`);
+    }
     const started = this.#generation;
-    const cacheKey = keyCacheKey(issuer, kid);
+    const cacheKey = keyCacheKey(issuer, kid, alg);
     const cached = this.#getCached(this.#keyCache, cacheKey);
     if (cached) {
       return cached;
     }
 
     const jwksUri = await this.#resolveJwksUri(issuer, started);
-    return this.#resolveKey(issuer, kid, jwksUri, cacheKey, started);
+    return this.#resolveKey(issuer, kid, alg, jwksUri, cacheKey, started);
   }
 
   invalidate(issuer: string, kid: string): void {
     this.#generation++;
     this.#clearInflight();
-    const cacheKey = keyCacheKey(issuer, kid);
-    this.#keyCache.delete(cacheKey);
+    for (const alg of SUPPORTED_JWT_ALGORITHMS) {
+      this.#keyCache.delete(keyCacheKey(issuer, kid, alg));
+    }
     const jwksUri = this.#discoveryCache.get(issuer)?.value;
     if (jwksUri) {
       this.#jwksCache.delete(jwksUri);
@@ -257,6 +306,7 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
   async #resolveKey(
     issuer: string,
     kid: string,
+    alg: JwtAlgorithm,
     jwksUri: string,
     cacheKey: string,
     started: number,
@@ -286,18 +336,10 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
         let key: CryptoKey | undefined;
         let cause: DOMException | undefined;
         for (const jwk of candidates) {
+          if (jwkAlgorithm(jwk) !== alg) continue;
           try {
-            key = await crypto.subtle.importKey(
-              'jwk',
-              jwk,
-              {
-                name: 'RSASSA-PKCS1-v1_5',
-                hash: { name: 'SHA-256' },
-              },
-              true,
-              ['verify'],
-            );
-            break;
+            key = await importVerificationKey(jwk);
+            if (key) break;
           } catch (error) {
             if (!(error instanceof DOMException)) throw error;
             cause ??= error;

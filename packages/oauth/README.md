@@ -38,6 +38,16 @@ const verifier = new JWTVerifier(keyring, {
 const claims = await verifier.verify(token);
 ```
 
+Verification defaults to `RS256`. Opt in to `ES256`, `ML-DSA-44`, `ML-DSA-65`, or
+`ML-DSA-87` with the verifier's `algorithms` option. ML-DSA requires a runtime with
+native ML-DSA WebCrypto support (for example, Node.js 24.7 or later in the 24.x
+line). When the runtime does not support it, verifying an allowed ML-DSA token
+throws `ConfigurationError` before key lookup. Other algorithms and the Node.js
+runtime minimum are unaffected. Signing remains RS256 only.
+
+An ML-DSA-65 bearer token is typically about 5 KB. Check per-header and total
+header limits in your proxies and application framework before enabling issuance.
+
 ### Discover Authorization Server Metadata
 
 ```typescript
@@ -174,6 +184,8 @@ console.log(accessToken.clientId, accessToken.scopes);
 expired token, missing scope, audience mismatch) return `null`; callers map that
 to an HTTP 401. `verifyTokenForZone(token, zoneId)` enables per-zone validation
 when the verifier is constructed with `enableMultiZone: true`.
+Use `allowedAlgorithms` to opt in to ES256 or ML-DSA, with the same runtime
+requirements as `JWTVerifier`.
 
 ### Dynamic Client Registration (RFC 7591)
 
@@ -404,7 +416,7 @@ before the agent is asked, and an explicit `"manual"` or `"error"` is kept.
 | Export | Import Path | Description |
 |---|---|---|
 | `JWKSOAuthKeyring` | `@keycardai/oauth/keyring` | Fetches and caches JWKS public keys from an authorization server |
-| `OAuthKeyring` (type) | `@keycardai/oauth/keyring` | Interface for public key lookup by issuer and key ID |
+| `OAuthKeyring` (type) | `@keycardai/oauth/keyring` | Interface for public key lookup by issuer, key ID, and optional algorithm (`RS256` by default in `JWKSOAuthKeyring`) |
 | `PrivateKeyring` (type) | `@keycardai/oauth/keyring` | Interface for private key access (signing) |
 
 ### JWT Signing & Verification

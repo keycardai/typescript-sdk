@@ -1,11 +1,10 @@
 import { JWTVerifier } from "../jwt/verifier.js";
+import { DEFAULT_JWT_ALGORITHMS } from "../jwt/algorithms.js";
 import { ConfigurationError, InvalidTokenError, JWKSKeyNotFoundError } from "../errors.js";
 import { JWKSOAuthKeyring, type OAuthKeyring } from "../keyring.js";
 import type { JWTClaims } from "../jwt/signer.js";
 import { omitWhenPrinted } from "../printed.js";
 import type { AccessToken } from "./accessToken.js";
-
-const DEFAULT_ALLOWED_ALGORITHMS = ["RS256"] as const;
 
 type Audience = string | readonly string[] | Record<string, string>;
 
@@ -26,7 +25,8 @@ export interface TokenVerifierOptions {
    */
   requiredScopes?: readonly string[];
   /**
-   * Allowed signing algorithms. Defaults to ["RS256"].
+   * Allowed signing algorithms. Defaults to ["RS256"]. ES256 and ML-DSA are
+   * opt-in; ML-DSA verification requires native WebCrypto support.
    */
   allowedAlgorithms?: readonly string[];
   /**
@@ -69,7 +69,7 @@ export class TokenVerifier {
     }
     this.#issuer = options.issuer;
     this.#requiredScopes = options.requiredScopes ?? [];
-    this.#allowedAlgorithms = options.allowedAlgorithms ?? DEFAULT_ALLOWED_ALGORITHMS;
+    this.#allowedAlgorithms = options.allowedAlgorithms ?? DEFAULT_JWT_ALGORITHMS;
     this.#enableMultiZone = options.enableMultiZone ?? false;
     this.#audience = options.audience;
     this.#keyring = options.keyring ?? new JWKSOAuthKeyring();

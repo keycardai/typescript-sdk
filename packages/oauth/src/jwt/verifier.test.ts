@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 import { JWTVerifier } from './verifier.js';
 import { JWTSigner, type JWTClaims } from './signer.js';
-import { InvalidTokenError } from '../errors.js';
+import { ConfigurationError, InvalidTokenError } from '../errors.js';
 import type { OAuthKeyring, PrivateKeyring } from '../keyring.js';
 
 // https://datatracker.ietf.org/doc/html/rfc7515#appendix-A.2
@@ -99,8 +99,8 @@ describe('JWTVerifier', () => {
   it('rejects algorithms the signature step cannot verify', () => {
     const keyring: OAuthKeyring = { key: jest.fn() };
     expect(
-      () => new JWTVerifier(keyring, { issuers: ISSUER, algorithms: ['RS256', 'ES256'] }),
-    ).toThrow(/does not implement signature verification for "ES256"/);
+      () => new JWTVerifier(keyring, { issuers: ISSUER, algorithms: ['RS256', 'none'] }),
+    ).toThrow(ConfigurationError);
     expect(
       () => new JWTVerifier(keyring, { issuers: ISSUER, algorithms: ['HS256'] }),
     ).toThrow(/does not implement signature verification for "HS256"/);
@@ -116,7 +116,7 @@ describe('JWTVerifier', () => {
 
     expect(claims.iss).toBe(ISSUER);
     expect(claims.client_id).toBe('client-42');
-    expect(keyFn).toHaveBeenCalledWith(ISSUER, KID);
+    expect(keyFn).toHaveBeenCalledWith(ISSUER, KID, 'RS256');
   });
 
   it('rejects a token whose iss is not in the issuer allowlist WITHOUT any key lookup', async () => {
@@ -327,7 +327,7 @@ describe('JWTVerifier', () => {
     // Token from the first issuer.
     const t1 = await signWith(validClaims(), privateKey);
     await expect(verifier.verify(t1)).resolves.toMatchObject({ iss: ISSUER });
-    expect(keyFn).toHaveBeenCalledWith(ISSUER, KID);
+    expect(keyFn).toHaveBeenCalledWith(ISSUER, KID, 'RS256');
 
     // Token from the second issuer — we sign with a PrivateKeyring that
     // advertises OTHER_ISSUER so the signer sets iss accordingly.
@@ -338,7 +338,7 @@ describe('JWTVerifier', () => {
     const otherSigner = new JWTSigner(otherPrivateKeyring);
     const t2 = await otherSigner.sign(validClaims());
     await expect(verifier.verify(t2)).resolves.toMatchObject({ iss: OTHER_ISSUER });
-    expect(keyFn).toHaveBeenLastCalledWith(OTHER_ISSUER, KID);
+    expect(keyFn).toHaveBeenLastCalledWith(OTHER_ISSUER, KID, 'RS256');
   });
 
   it('requires exact-string issuer match (trailing slash matters)', async () => {
