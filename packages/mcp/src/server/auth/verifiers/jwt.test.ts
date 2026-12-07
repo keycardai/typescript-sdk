@@ -70,7 +70,8 @@ describe('JSON Web Token Verifier', () => {
     });
     const authInfo = await verifier.verifyAccessToken(token);
 
-    expect(mockKeyring.key).toHaveBeenCalledWith('https://auth.example.com', 'RjEwOwOA');
+    expect(mockKeyring.key).toHaveBeenCalledTimes(1);
+    expect(mockKeyring.key.mock.calls[0]?.slice(0, 2)).toEqual(['https://auth.example.com', 'RjEwOwOA']);
     expect(authInfo).toStrictEqual({
       token,
       clientId: 's6BhdRkqt3',
