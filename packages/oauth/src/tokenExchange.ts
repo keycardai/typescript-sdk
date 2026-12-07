@@ -55,10 +55,20 @@ export interface TokenExchangeRequest {
 /**
  * A token endpoint response. `deserializeTokenResponse` returns a value that
  * `util.inspect` and `console.log` print without `accessToken`,
- * `refreshToken`, and `idToken`. `JSON.stringify` writes them.
+ * `refreshToken`, `idToken`, `userId` and `username`. `JSON.stringify` writes
+ * them.
+ *
+ * `tokenPresentation` says where to send the credential for each
+ * `tokenType`. A store of token responses keeps `userId`, `username` and
+ * `method`, so a stored token is placed the same way as a fresh one.
  */
 export interface TokenResponse {
+  /** The bearer token, the API key, or the password. */
   accessToken: string;
+  /**
+   * Kept as received, `Bearer` when the response has none. Keycard returns
+   * `Bearer`, `Basic`, `Keycard-API-Key` or `Keycard-Password`.
+   */
   tokenType: string;
   expiresIn?: number;
   refreshToken?: string;
@@ -66,6 +76,15 @@ export interface TokenResponse {
   issuedTokenType?: string;
   /** OIDC ID token, present when the request includes the appropriate scopes. */
   idToken?: string;
+  /** The user ID of a `Basic` credential. A secret. */
+  userId?: string;
+  /** The username of a `Keycard-Password` credential. A secret. */
+  username?: string;
+  /**
+   * Where to send a `Keycard-API-Key` or `Keycard-Password` credential, as
+   * the response gave it. `tokenPresentation` checks it.
+   */
+  method?: unknown;
 }
 
 export interface TokenExchangeClientOptions extends TokenEndpointCacheOptions {
@@ -138,21 +157,26 @@ export function deserializeTokenResponse(json: Record<string, unknown>): TokenRe
     throw new OAuthError("invalid_response", "Token response missing access_token");
   }
 
-  const response: TokenResponse = {
-    accessToken,
-    // RFC 6750 names the scheme "Bearer"; used when the server omits token_type.
-    tokenType: typeof json.token_type === "string" ? json.token_type : "Bearer",
-  };
+  // RFC 6749 section 5.1 makes token_type a string. Absent or null means Bearer.
+  const tokenType = json.token_type ?? "Bearer";
+  if (typeof tokenType !== "string") {
+    throw new OAuthError("invalid_response", "Token response token_type is not a string");
+  }
+
+  const response: TokenResponse = { accessToken, tokenType };
 
   if (typeof json.expires_in === "number") response.expiresIn = json.expires_in;
   if (typeof json.refresh_token === "string") response.refreshToken = json.refresh_token;
   if (typeof json.issued_token_type === "string") response.issuedTokenType = json.issued_token_type;
   if (typeof json.id_token === "string") response.idToken = json.id_token;
+  if (typeof json.user_id === "string") response.userId = json.user_id;
+  if (typeof json.username === "string") response.username = json.username;
+  if (json.method !== undefined && json.method !== null) response.method = json.method;
   if (typeof json.scope === "string") {
     response.scope = json.scope.split(" ").filter(Boolean);
   }
 
-  return omitWhenPrinted(response, "TokenResponse", ["accessToken", "refreshToken", "idToken"]);
+  return omitWhenPrinted(response, "TokenResponse", ["accessToken", "refreshToken", "idToken", "userId", "username"]);
 }
 
 /**

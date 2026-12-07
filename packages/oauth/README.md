@@ -345,6 +345,35 @@ user.claims.email;   // full claims document, unfiltered
 Zone access tokens are authorization-only, so identity claims live behind the
 issuer's `userinfo_endpoint`. Pass `{ metadata }` to skip discovery.
 
+### Sending a granted token (Credential Placement)
+
+A token response's `tokenType` says how to send it: `Bearer`, `Basic`,
+`Keycard-API-Key` or `Keycard-Password`. For the `Keycard-` types, `method`
+says which header, query parameter or cookie gets each value.
+`AccessContext.fetch` sends each granted token to the resource it was granted
+for, and checks every redirect it follows.
+
+```typescript
+import { AccessContext, CredentialPlacementError } from "@keycardai/oauth";
+
+const access = new AccessContext({ "https://api.example.com": response });
+
+try {
+  const result = await access.fetch("https://api.example.com/v1/items");
+  console.log(result.status);
+} catch (error) {
+  if (error instanceof CredentialPlacementError) {
+    console.error(`not sent: ${error.reason}`);
+  }
+  throw error;
+}
+```
+
+`access.httpClient({ allowHeader, allowRedirect, fetch })` sets the options.
+To send the fields yourself, `tokenPresentation(response)` returns the
+`headers`, `query` and `cookies` to set. Check every redirect hop with
+`defaultAllowRedirect`, and do not send the credential to a hop that fails.
+
 ### Token Introspection (RFC 7662)
 
 ```typescript
@@ -422,6 +451,9 @@ before the agent is asked, and an explicit `"manual"` or `"error"` is kept.
 | `fetchAuthorizationServerMetadata` | `@keycardai/oauth/discovery` | Fetches `.well-known/oauth-authorization-server` metadata |
 | `TokenExchangeClient` | `@keycardai/oauth/tokenExchange` | RFC 8693 token exchange client with auto-discovery, plus `impersonate()` for substitute-user exchange |
 | `TokenType` | `@keycardai/oauth/tokenExchange` | URN constants: `ACCESS_TOKEN`, `SUBSTITUTE_USER` |
+| `tokenPresentation` | `@keycardai/oauth/credentialPlacement` | The headers, query parameters and cookies that send a token response's credential, or a `CredentialPlacementError` |
+| `defaultAllowHeader`, `defaultAllowRedirect` | `@keycardai/oauth/credentialPlacement` | The default header and redirect checks for placement and `AccessContext.httpClient` |
+| `requireBearerToken` | `@keycardai/oauth/credentialPlacement` | Throws `unsupported_token_type` unless a token response is `Bearer`. For code that sends the token as `Authorization: Bearer` |
 | `omitTokenExchangeSecrets` | `@keycardai/oauth/tokenExchange` | Returns a prepared `TokenExchangeRequest` that `console.log` and `util.inspect` print without `subjectToken`, `actorToken`, and `clientAssertion`. Credentials call it on the request they prepare |
 | `buildSubstituteUserToken` | `@keycardai/oauth/jwt/substituteUser` | Builds the unsigned subject JWT for impersonation calls |
 | `registerClient` | `@keycardai/oauth/registration` | RFC 7591 dynamic client registration with auto-discovery |
@@ -481,7 +513,7 @@ before the agent is asked, and an explicit `"manual"` or `"error"` is kept.
 |---|---|---|
 | `TokenVerifier` | `@keycardai/oauth/server` | High-level JWT verifier with JWKS discovery, multi-zone, audience and scope validation; returns `AccessToken \| null` |
 | `AccessToken` (type) | `@keycardai/oauth/server` | Verified token shape (`token`, `clientId`, `scopes`, `expiresAt?`, `resource?`) |
-| `AccessContext` | `@keycardai/oauth/server` | Non-throwing per-resource token container with partial-error tracking |
+| `AccessContext` | `@keycardai/oauth/server` | Non-throwing per-resource token container with partial-error tracking. `fetch` and `httpClient()` send each token to its resource |
 | `ClientSecret` | `@keycardai/oauth/server` | Application credential provider; supports `(clientId, clientSecret)`, tuple, or `Record<issuerUrl, [id, secret]>` |
 | `WorkloadIdentity` | `@keycardai/oauth/server` | Application credential using a platform-signed OIDC token from a pluggable source; optional `clientId` names the Keycard application credential |
 | `FileTokenSource` | `@keycardai/oauth/server` | Token source for projected token files (EKS, AKS, Kubernetes projected tokens). **Node.js only** |
@@ -504,6 +536,7 @@ before the agent is asked, and an explicit `"manual"` or `"error"` is kept.
 | `InvalidTokenError` | `@keycardai/oauth/errors` | Token validation failure |
 | `InsufficientScopeError` | `@keycardai/oauth/errors` | Missing required scopes |
 | `ResourceAccessError` | `@keycardai/oauth/errors` | Thrown by `AccessContext.access()` on missing or failed resource |
+| `CredentialPlacementError` | `@keycardai/oauth/errors` | A credential was not placed or not sent; `reason` names the rule, `retryable` is `false` |
 | `AuthProviderConfigurationError` | `@keycardai/oauth/errors` | Configuration guard for auth providers |
 | `AuthorizationDeniedError` | `@keycardai/oauth/errors` | Web-app callback carried an OAuth `error` (e.g. `access_denied`) |
 | `StateMismatchError` | `@keycardai/oauth/errors` | Web-app callback `state` is absent or does not match the stored value |

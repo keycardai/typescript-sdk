@@ -1,0 +1,351 @@
+// The AccessContext HTTP client: a fetch that sends each granted token to the
+// resource it was granted for, by the Credential Placement rules.
+
+import {
+  defaultAllowHeader,
+  defaultAllowRedirect,
+  tokenPresentation,
+  type TokenPresentation,
+  type TokenPresentationOptions,
+} from "../credentialPlacement.js";
+import { CredentialPlacementError, ResourceAccessError } from "../errors.js";
+import { isLoopbackHostname, urlOrigin } from "../origin.js";
+import type { AccessContext } from "./accessContext.js";
+
+export interface AccessContextFetchOptions extends TokenPresentationOptions {
+  /**
+   * Decides whether the client may follow a redirect from `fromUrl`, the URL
+   * that answered with the redirect, to `toUrl`. The client calls it before
+   * it sends each hop of a request that has the credential. `fromUrl` is the
+   * URL as the caller sent it. Neither URL has a placed query parameter.
+   * Default: {@link defaultAllowRedirect}.
+   */
+  allowRedirect?: (fromUrl: URL, toUrl: URL) => boolean;
+  /**
+   * The `fetch` each request goes out through, after the credential is
+   * placed. It must return a 3xx response as is when called with
+   * `redirect: "manual"`, as Node's global `fetch` does. Default: the global
+   * `fetch`.
+   */
+  fetch?: typeof fetch;
+}
+
+/** The redirect limit for one request. The 11th redirect fails with `too_many_redirects`. */
+const MAX_REDIRECTS = 10;
+
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/** Headers that describe a request body, removed when a redirect drops the body (Fetch standard, request-body-header name). */
+const BODY_HEADERS = ["content-type", "content-length", "content-encoding", "content-language", "content-location"];
+
+/**
+ * Returns a `fetch` that sends each token granted in `ctx` to the resource it
+ * was granted for. See `AccessContext.httpClient`.
+ */
+export function accessContextFetch(ctx: AccessContext, options?: AccessContextFetchOptions): typeof fetch {
+  const presentationOptions: TokenPresentationOptions = { allowHeader: options?.allowHeader ?? defaultAllowHeader };
+  const allowRedirect = options?.allowRedirect ?? defaultAllowRedirect;
+  const base = options?.fetch;
+
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const send = base ?? globalThis.fetch;
+    throwGlobalError(ctx);
+
+    const raw = typeof input === "string" ? input : undefined;
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    checkPath(raw, url);
+    const resource = matchResource(ctx, url);
+    if (resource === undefined) {
+      return send(input, init);
+    }
+
+    const request = new Request(input, init);
+    const mode = request.redirect;
+    const signal = request.signal;
+    let method = request.method;
+    let headers = new Headers(request.headers);
+    // Read once so a 307 or 308 redirect can send it again.
+    let body: ArrayBuffer | null = request.body ? await request.arrayBuffer() : null;
+    let current = url;
+    let withCredential = true;
+    let placed: TokenPresentation | undefined;
+
+    for (let redirects = 0; ; redirects++) {
+      let sent: { url: URL; headers: Headers };
+      if (withCredential) {
+        checkOrigin(resource);
+        placed = tokenPresentation(ctx.access(resource), presentationOptions);
+        sent = applyPresentation(placed, current, headers);
+      } else {
+        sent = removePresentation(placed!, current, headers);
+      }
+
+      let response: Response;
+      try {
+        response = await send(sent.url.href, { method, headers: sent.headers, body, redirect: "manual", signal });
+      } catch (error) {
+        throw scrubError(error, sent.url, withoutQuery(placed!, sent.url));
+      }
+
+      const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get("location") : null;
+      if (location === null) {
+        return withURL(response, withoutQuery(placed!, sent.url), redirects > 0);
+      }
+      const scrubbedLocation = withoutQueryRef(placed!, location);
+      if (mode === "manual") {
+        return withLocation(response, scrubbedLocation, withoutQuery(placed!, sent.url));
+      }
+      await response.body?.cancel();
+      if (mode === "error") {
+        throw new TypeError("fetch failed: redirect mode is error");
+      }
+      if (redirects === MAX_REDIRECTS) {
+        throw new CredentialPlacementError("too_many_redirects", `more than ${MAX_REDIRECTS} redirects`);
+      }
+
+      const next = new URL(scrubbedLocation, current);
+      checkPath(scrubbedLocation, next);
+      if (withCredential && !allowRedirect(new URL(current), new URL(next))) {
+        throw new CredentialPlacementError("redirect_refused", `redirect to host "${next.host}" refused`);
+      }
+
+      // The Fetch standard's method and header changes for a redirect.
+      if (((response.status === 301 || response.status === 302) && method === "POST") ||
+          (response.status === 303 && method !== "GET" && method !== "HEAD")) {
+        method = "GET";
+        body = null;
+        headers = new Headers(headers);
+        for (const name of BODY_HEADERS) headers.delete(name);
+      }
+      if (urlOrigin(current.href) !== urlOrigin(next.href)) {
+        headers = new Headers(headers);
+        headers.delete("authorization");
+        headers.delete("proxy-authorization");
+        headers.delete("cookie");
+      }
+
+      // A hop gets the credential only while every hop so far stays under the original resource.
+      withCredential = withCredential && matchResource(ctx, next) === resource;
+      current = next;
+    }
+  };
+}
+
+function throwGlobalError(ctx: AccessContext): void {
+  if (ctx.hasError()) {
+    throw new ResourceAccessError(undefined, { errorType: "global_error", errorDetails: ctx.getError() });
+  }
+}
+
+/**
+ * Refuses a URL whose path has a `.` or `..` segment after one
+ * percent-decoding. `raw` is the URL or reference as given, when there is
+ * one. The WHATWG URL parser removes dot segments, so only the raw form
+ * shows them.
+ */
+function checkPath(raw: string | undefined, url: URL): void {
+  const rawPath = raw === undefined ? undefined : referencePath(raw);
+  if ((rawPath !== undefined && hasDotSegment(rawPath)) || hasDotSegment(url.pathname)) {
+    throw new CredentialPlacementError("invalid_path", `the path to host "${url.host}" has a . or .. segment`);
+  }
+}
+
+/**
+ * The path of a URL or a reference that starts with a scheme or `/`.
+ * `undefined` for a relative-path reference, where dot segments say how to
+ * resolve it.
+ */
+function referencePath(ref: string): string | undefined {
+  let rest = ref;
+  const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(rest);
+  if (scheme) rest = rest.slice(scheme[0].length);
+  if (rest.startsWith("//")) {
+    const end = rest.slice(2).search(/[/?#]/);
+    rest = end < 0 ? "" : rest.slice(2 + end);
+  } else if (!scheme && !rest.startsWith("/")) {
+    return undefined;
+  }
+  const end = rest.search(/[?#]/);
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+export function hasDotSegment(path: string): boolean {
+  const decoded = path.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return decoded.split("/").some((segment) => segment === "." || segment === "..");
+}
+
+/**
+ * Normalizes percent-encoding in a path (RFC 3986 sections 6.2.2.1 and
+ * 6.2.2.2): hex digits are uppercased, and escapes of unreserved characters
+ * are decoded. Other escapes, such as `%2F`, stay encoded.
+ */
+export function normalizePath(path: string): string {
+  return path.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => {
+    const c = String.fromCharCode(parseInt(hex, 16));
+    return /[A-Za-z0-9\-._~]/.test(c) ? c : `%${hex.toUpperCase()}`;
+  });
+}
+
+/**
+ * Returns the resource in `ctx`, with a token or a recorded error, whose path
+ * is the longest that `url` falls under, or `undefined` when there is none.
+ *
+ * @throws {CredentialPlacementError} `ambiguous_resource` when two resources have that path.
+ */
+function matchResource(ctx: AccessContext, url: URL): string | undefined {
+  const path = normalizePath(url.pathname);
+  let best: string | undefined;
+  let bestLength = -1;
+  let tie = false;
+  for (const resource of new Set([...ctx.getSuccessfulResources(), ...ctx.getFailedResources()])) {
+    let resourceURL: URL;
+    try {
+      resourceURL = new URL(resource);
+    } catch {
+      continue;
+    }
+    if (resourceURL.protocol !== "https:" && resourceURL.protocol !== "http:") continue;
+    if (resourceURL.origin !== url.origin) continue;
+    let resourcePath = normalizePath(resourceURL.pathname);
+    if (resourcePath.endsWith("/")) resourcePath = resourcePath.slice(0, -1);
+    if (resourcePath !== "" && path !== resourcePath && !path.startsWith(`${resourcePath}/`)) continue;
+    if (resourcePath.length > bestLength) {
+      best = resource;
+      bestLength = resourcePath.length;
+      tie = false;
+    } else if (resourcePath.length === bestLength) {
+      tie = true;
+    }
+  }
+  if (tie) {
+    throw new CredentialPlacementError(
+      "ambiguous_resource",
+      `more than one resource has the longest path match for a request to host "${url.host}"`,
+    );
+  }
+  return best;
+}
+
+function checkOrigin(resource: string): void {
+  const url = new URL(resource);
+  if (url.protocol === "http:" && !isLoopbackHostname(url.hostname)) {
+    throw new CredentialPlacementError("invalid_origin", `resource ${url.origin} is http and not loopback`);
+  }
+}
+
+/**
+ * Returns the URL and headers to send with `p` applied: every
+ * `Authorization` header is removed; a header field replaces every header of
+ * that name; a query field replaces every parameter of that form-decoded name
+ * and goes at the end; a cookie field replaces every cookie of that name and
+ * goes at the end of one `Cookie` header.
+ */
+function applyPresentation(p: TokenPresentation, url: URL, headers: Headers): { url: URL; headers: Headers } {
+  const h = new Headers(headers);
+  h.delete("authorization");
+  for (const [name, value] of Object.entries(p.headers)) h.set(name, value);
+
+  const u = new URL(url);
+  let query = u.search.slice(1);
+  for (const [name, value] of Object.entries(p.query)) {
+    const param = new URLSearchParams([[name, value]]).toString();
+    query = dropQueryParam(query, name);
+    query = query ? `${query}&${param}` : param;
+  }
+  u.search = query;
+
+  for (const [name, value] of Object.entries(p.cookies)) {
+    h.set("cookie", [...dropCookie(h.get("cookie"), name), `${name}=${value}`].join("; "));
+  }
+  return { url: u, headers: h };
+}
+
+/** Returns the URL and headers to send with every header, query parameter and cookie named in `p` removed. */
+function removePresentation(p: TokenPresentation, url: URL, headers: Headers): { url: URL; headers: Headers } {
+  const h = new Headers(headers);
+  for (const name of Object.keys(p.headers)) h.delete(name);
+  for (const name of Object.keys(p.cookies)) {
+    const kept = dropCookie(h.get("cookie"), name);
+    if (kept.length > 0) h.set("cookie", kept.join("; "));
+    else h.delete("cookie");
+  }
+  return { url: withoutQuery(p, url), headers: h };
+}
+
+/** Returns `url` without the query parameters named in `p`. */
+function withoutQuery(p: TokenPresentation, url: URL): URL {
+  const u = new URL(url);
+  let query = u.search.slice(1);
+  for (const name of Object.keys(p.query)) query = dropQueryParam(query, name);
+  u.search = query;
+  return u;
+}
+
+/** Removes the query parameters named in `p` from a URL reference. The rest keeps its bytes. */
+function withoutQueryRef(p: TokenPresentation, ref: string): string {
+  const hash = ref.indexOf("#");
+  const beforeHash = hash < 0 ? ref : ref.slice(0, hash);
+  const fragment = hash < 0 ? "" : ref.slice(hash);
+  const question = beforeHash.indexOf("?");
+  if (question < 0) return ref;
+  let query = beforeHash.slice(question + 1);
+  for (const name of Object.keys(p.query)) query = dropQueryParam(query, name);
+  return beforeHash.slice(0, question) + (query ? `?${query}` : "") + fragment;
+}
+
+/** Removes every parameter of `query` whose form-decoded name is `name`. The others keep their order and bytes. */
+function dropQueryParam(query: string, name: string): string {
+  if (query === "") return "";
+  return query
+    .split("&")
+    .filter((param) => formDecode(param.split("=", 1)[0]) !== name)
+    .join("&");
+}
+
+function formDecode(s: string): string | undefined {
+  try {
+    return decodeURIComponent(s.replace(/\+/g, " "));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Splits a `Cookie` header value into cookies and removes every cookie named `name`, compared with case. */
+function dropCookie(header: string | null, name: string): string[] {
+  if (!header) return [];
+  return header
+    .split(";")
+    .map((cookie) => cookie.trim())
+    .filter((cookie) => cookie !== "" && cookie.split("=", 1)[0].trim() !== name);
+}
+
+/** Sets `response.url` to `url`, which has no placed query parameter, and `response.redirected`. */
+function withURL(response: Response, url: URL, redirected: boolean): Response {
+  Object.defineProperty(response, "url", { value: url.href, configurable: true });
+  if (redirected) Object.defineProperty(response, "redirected", { value: true, configurable: true });
+  return response;
+}
+
+/** Returns `response` with its `Location` header set to `location`. */
+function withLocation(response: Response, location: string, url: URL): Response {
+  if (response.headers.get("location") === location) return withURL(response, url, false);
+  const headers = new Headers(response.headers);
+  headers.set("location", location);
+  const copy = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  return withURL(copy, url, false);
+}
+
+/** Replaces `sent`, which can hold a placed query parameter, with `safe` in the messages of `error` and its causes. */
+function scrubError(error: unknown, sent: URL, safe: URL): unknown {
+  if (sent.href === safe.href) return error;
+  for (let e = error, depth = 0; e instanceof Error && depth < 8; e = (e as { cause?: unknown }).cause, depth++) {
+    if (e.message.includes(sent.href)) {
+      try {
+        e.message = e.message.split(sent.href).join(safe.href);
+      } catch {
+        // A DOMException has a read-only message. Leave it.
+      }
+    }
+  }
+  return error;
+}

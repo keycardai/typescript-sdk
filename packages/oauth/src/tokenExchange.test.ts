@@ -83,6 +83,31 @@ describe('TokenExchangeClient', () => {
     });
   });
 
+  const PASSWORD_METHOD = { username: { in: 'header', name: 'X-User' }, password: { in: 'query', name: 'pw' } };
+  it.each([
+    ['28', { token_type: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } },
+      { tokenType: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } }],
+    ['29', { token_type: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD },
+      { tokenType: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD }],
+    ['30', { token_type: 'Basic', user_id: 'svc' }, { tokenType: 'Basic', userId: 'svc' }],
+    ['31', { token_type: 'MAC' }, { tokenType: 'MAC' }],
+    ['31', { token_type: null }, { tokenType: 'Bearer' }],
+  ])('row %s: keeps token_type, user_id, username and method as received', async (_row, members, expected) => {
+    fetchMock.mockImplementation(async (input: FetchInput) =>
+      input === TOKEN_ENDPOINT ? Response.json({ access_token: 'k', ...members }) : mockMetadataResponse(),
+    );
+    const token = await new TokenExchangeClient(ISSUER).exchangeToken({ subjectToken: 'subject' });
+    expect({ ...token }).toStrictEqual({ accessToken: 'k', ...expected });
+  });
+
+  it.each([7, true, {}, ['Bearer']])('rejects a token_type of %j that is not a string', async (tokenType) => {
+    fetchMock.mockImplementation(async (input: FetchInput) =>
+      input === TOKEN_ENDPOINT ? Response.json({ access_token: 'k', token_type: tokenType }) : mockMetadataResponse(),
+    );
+    await expect(new TokenExchangeClient(ISSUER).exchangeToken({ subjectToken: 'subject' }))
+      .rejects.toMatchObject({ errorCode: 'invalid_response' });
+  });
+
   it.each([
     ['static credentials', { clientId: 'configured', clientSecret: 'secret' }],
     ['ClientSecret', { credential: new ClientSecret('configured', 'secret') }],

@@ -65,6 +65,19 @@ describe('ClientCredentialsClient.requestToken', () => {
     globalThis.fetch = originalFetch;
   });
 
+  const PASSWORD_METHOD = { username: { in: 'header', name: 'X-User' }, password: { in: 'query', name: 'pw' } };
+  it.each([
+    ['5a', { token_type: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } },
+      { tokenType: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } }],
+    ['5b', { token_type: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD },
+      { tokenType: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD }],
+    ['5c', { token_type: 'Basic', user_id: 'svc' }, { tokenType: 'Basic', userId: 'svc' }],
+  ])('row %s: keeps token_type, user_id, username and method as received', async (_row, members, expected) => {
+    tokenResponseFactory = () => Response.json({ access_token: 'k', ...members });
+    const token = await new ClientCredentialsClient(ISSUER).requestToken({ resource: 'https://api.example.com' });
+    expect({ ...token }).toStrictEqual({ accessToken: 'k', ...expected });
+  });
+
   function tokenCallBody(): URLSearchParams {
     const tokenCall = fetchMock.mock.calls.find(([url]) => url === TOKEN_ENDPOINT);
     expect(tokenCall).toBeDefined();

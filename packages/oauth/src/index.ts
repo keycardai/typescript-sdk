@@ -15,6 +15,7 @@ export {
   InvalidTokenError,
   InsufficientScopeError,
   ResourceAccessError,
+  CredentialPlacementError,
   ConfigurationError,
   CredentialDiscoveryError,
   AuthProviderConfigurationError,
@@ -42,7 +43,7 @@ export {
   isApplicationNotFound,
   isUnavailable,
 } from "./errors.js";
-export type { CredentialDiscoveryReason } from "./errors.js";
+export type { CredentialDiscoveryReason, CredentialPlacementReason } from "./errors.js";
 export {
   CLIENT_ID_ENV_VAR,
   CLIENT_SECRET_ENV_VAR,
@@ -61,6 +62,15 @@ export type { JWTClaims } from "./jwt/signer.js";
 export { JWTVerifier } from "./jwt/verifier.js";
 export { buildSubstituteUserToken } from "./jwt/substituteUser.js";
 export { TokenExchangeClient, TokenType } from "./tokenExchange.js";
+export {
+  PlacementTokenType,
+  defaultAllowHeader,
+  defaultAllowRedirect,
+  placementTokenType,
+  requireBearerToken,
+  tokenPresentation,
+} from "./credentialPlacement.js";
+export type { TokenPresentation, TokenPresentationOptions } from "./credentialPlacement.js";
 export type {
   TokenExchangeRequest,
   TokenResponse,
@@ -87,6 +97,7 @@ export { AccessContext, TokenVerifier, ClientSecret, discoverCredential } from "
 export type {
   ErrorDetail,
   AccessContextStatus,
+  AccessContextFetchOptions,
   AccessToken,
   TokenVerifierOptions,
   ClientSecretCredentials,
