@@ -1,4 +1,6 @@
 import { jest } from '@jest/globals';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { AccessContext } from './accessContext.js';
 import { hasDotSegment, normalizePath, type AccessContextFetchOptions } from './accessContextFetch.js';
 import { defaultAllowRedirect } from '../credentialPlacement.js';
@@ -413,6 +415,45 @@ describe('AccessContext.httpClient sending', () => {
     const response = await fetch(`${API}/x?y=1`);
     expect(response.url).toBe(`${API}/x?y=1`);
   });
+});
+
+describe('AccessContext.httpClient response URL with the global fetch', () => {
+  // Node's fetch keeps the sent URL inside the Response, and clone() reads it
+  // from there, so this needs a real fetch and server.
+  let server: http.Server;
+  let origin: string;
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      if (req.url?.startsWith('/r')) res.writeHead(302, { location: '/x?y=1' });
+      res.end('ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  // Each row: the request path, the init, and the path and redirected flag of the response.
+  it.each([
+    ['/x?y=1', {}, '/x?y=1', false],
+    ['/r', {}, '/x?y=1', true],
+    ['/r', { redirect: 'manual' }, '/r', false],
+  ] as [string, RequestInit, string, boolean][])(
+    '%s %j: url and clone().url do not have the query credential',
+    async (path, init, expectedPath, redirected) => {
+      const ctx = new AccessContext({ [origin]: queryKey('query-secret') });
+      const response = await ctx.fetch(`${origin}${path}`, init);
+      const responses = [response, response.clone(), response.clone().clone()];
+      expect(responses.map((r) => [r.url, r.redirected])).toStrictEqual(
+        responses.map(() => [`${origin}${expectedPath}`, redirected]),
+      );
+      expect(await response.clone().text()).toBe('ok');
+    },
+  );
 });
 
 describe('AccessContext.httpClient paths', () => {

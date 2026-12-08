@@ -326,20 +326,30 @@ function dropCookie(header: string | null, name: string): string[] {
     .filter((cookie) => cookie !== "" && cookie.split("=", 1)[0].trim() !== name);
 }
 
-/** Sets `response.url` to `url`, which has no placed query parameter, and `response.redirected`. */
-function withURL(response: Response, url: URL, redirected: boolean): Response {
-  Object.defineProperty(response, "url", { value: url.href, configurable: true });
-  if (redirected) Object.defineProperty(response, "redirected", { value: true, configurable: true });
-  return response;
+/**
+ * Returns a copy of `response` whose `url` is `url`, which has no placed query
+ * parameter. The copy is a new `Response`, so the URL it holds internally,
+ * which `clone()` reads, is never the sent URL. Its `clone()` keeps `url` and
+ * `redirected`.
+ */
+function withURL(response: Response, url: URL, redirected: boolean, headers = response.headers): Response {
+  const copy = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  return setURL(copy, url.href, redirected);
 }
 
-/** Returns `response` with its `Location` header set to `location`. */
+function setURL(response: Response, href: string, redirected: boolean): Response {
+  return Object.defineProperties(response, {
+    url: { value: href, configurable: true },
+    redirected: { value: redirected, configurable: true },
+    clone: { value: () => setURL(Response.prototype.clone.call(response), href, redirected), configurable: true },
+  });
+}
+
+/** Returns a copy of `response` with its `Location` header set to `location`. */
 function withLocation(response: Response, location: string, url: URL): Response {
-  if (response.headers.get("location") === location) return withURL(response, url, false);
   const headers = new Headers(response.headers);
   headers.set("location", location);
-  const copy = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-  return withURL(copy, url, false);
+  return withURL(response, url, false, headers);
 }
 
 /** Replaces `sent`, which can hold a placed query parameter, with `safe` in the messages of `error` and its causes. */
