@@ -1,3 +1,6 @@
+## 0.45.0-keycardai-oauth (2026-12-08)
+- feat(oauth): verify ES256 and ML-DSA JWTs (#512)
+
 ## 0.44.1-keycardai-oauth (2026-12-03)
 - fix(oauth): skip JWKS entries the keyring cannot use (SDK-190) (#497)
 - test(oauth): cover offline-access conformance (#494)
