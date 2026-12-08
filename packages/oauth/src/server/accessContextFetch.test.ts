@@ -414,23 +414,39 @@ describe('AccessContext.httpClient paths', () => {
     expect(server.sent).toHaveLength(1);
   });
 
-  // The WHATWG URL parser drops leading and trailing C0 controls and spaces,
-  // removes tab, CR and LF, and reads \ as / in an http(s) URL. Each input
-  // resolves to /b/x.
+  // Inputs where a string reading of the URL and the WHATWG URL parser can
+  // disagree. The parser drops leading and trailing C0 controls and spaces,
+  // removes tab, CR and LF, reads \ as /, ignores the number of slashes after
+  // an http(s) scheme, and removes dot segments. Each row: the raw URL, and
+  // the URL sent with the /a credential, or null when the client refuses it
+  // with invalid_path.
   it.each([
-    `${API}/a\\..\\b/x`,
-    `${API}/a/.\t./b/x`,
-    `${API}/a/.\n./b/x`,
-    `${API}/a/.\r./b/x`,
-    ` ${API}/a/../b/x`,
-    `\u0001${API}/a/../b/x`,
-    `https:\\\\api.example\\a\\..\\b\\x`,
-    `https:api.example/a/../b/x`,
-  ])('refuses %j with invalid_path', async (url) => {
+    [`${API}/a\\..\\b/x`, null],
+    [`${API}/a/.\t./b/x`, null],
+    [`${API}/a/.\n./b/x`, null],
+    [`${API}/a/.\r./b/x`, null],
+    [` ${API}/a/../b/x`, null],
+    [`\u0001${API}/a/../b/x`, null],
+    ['https:\\\\api.example\\a\\..\\b\\x', null],
+    ['https:api.example/a/../b/x', null],
+    ['https:/api.example/a/../b/x', null],
+    ['https:///api.example/a/../b/x', null],
+    ['https://u:p@api.example/a/../b/x', null],
+    ['HTTPS://api.example/a/../b/x', null],
+    [`${API}/a/.%2e/b/x`, null],
+    [`${API}/a/%2E./b/x`, null],
+    [`${API}/a/x?q=/../`, `${API}/a/x?q=/../`],
+    [`${API}/a/..x`, `${API}/a/..x`],
+  ])('%j sends %j', async (raw, expected) => {
     const server = fakeServer();
     const { fetch } = client(tokens, server);
-    await placementRejection(fetch(url), 'invalid_path');
-    expect(server.sent).toHaveLength(0);
+    if (expected === null) {
+      await placementRejection(fetch(raw), 'invalid_path');
+      expect(server.sent).toHaveLength(0);
+    } else {
+      await fetch(raw);
+      expect(server.sent.map(summary)).toStrictEqual([{ url: expected, authorization: null, apiKey: 'ka', cookie: null }]);
+    }
   });
 
   it.each(['\\a\\..\\b', '/a/.\t./b'])('refuses a redirect hop to %j with invalid_path', async (location) => {
