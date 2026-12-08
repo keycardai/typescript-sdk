@@ -1,6 +1,6 @@
 import { describe, it, expect } from "@jest/globals";
-import { generateKeyPairSync } from "node:crypto";
-import { providesClientAuthentication } from "@keycardai/oauth/credentials";
+import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
+import { providesClientAuthentication, requireClientAuthentication } from "@keycardai/oauth/credentials";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import { WorkersClientSecret, WorkersWebIdentity } from "../credentials.js";
 
@@ -180,5 +180,82 @@ describe("WorkersWebIdentity key import", () => {
     await expect(
       identity.prepareTokenExchangeRequest("subject-token", "https://api.example.com"),
     ).rejects.toThrow(/PKCS#1 format/);
+  });
+});
+
+function decodeJwtPart(part: string): Record<string, unknown> {
+  return JSON.parse(Buffer.from(part, "base64url").toString("utf-8"));
+}
+
+describe("WorkersWebIdentity.clientAuthentication", () => {
+  const pem = generateRsaPem("pkcs8");
+  const endpoint = "https://zone.keycard.cloud/oauth/device/code";
+
+  it("signs an assertion with iss and sub set to clientId and aud set to the endpoint", async () => {
+    const identity = new WorkersWebIdentity(pem, { keyId: "test-key", clientId: "client-abc" });
+    const before = Math.floor(Date.now() / 1000);
+
+    const auth = await identity.clientAuthentication("https://zone.keycard.cloud", endpoint);
+
+    expect(auth.headers).toEqual({});
+    expect(Object.keys(auth.form).sort()).toEqual(["client_assertion", "client_assertion_type"]);
+    expect(auth.form.client_assertion_type).toBe(
+      "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+    );
+
+    const [header, payload, signature] = auth.form.client_assertion.split(".");
+    expect(decodeJwtPart(header)).toEqual({ alg: "RS256", kid: "test-key" });
+    const claims = decodeJwtPart(payload);
+    expect(claims).toEqual({
+      iss: "client-abc",
+      sub: "client-abc",
+      aud: endpoint,
+      jti: expect.any(String),
+      iat: expect.any(Number),
+      exp: expect.any(Number),
+    });
+    expect(claims.iat).toBeGreaterThanOrEqual(before);
+    expect(claims.exp).toBe((claims.iat as number) + 300);
+
+    const jwk = (await identity.getPublicJwks()).keys[0];
+    const publicKey = createPublicKey({ key: { kty: "RSA", n: jwk.n, e: jwk.e }, format: "jwk" });
+    expect(
+      verify(
+        "RSA-SHA256",
+        Buffer.from(`${header}.${payload}`),
+        publicKey,
+        Buffer.from(signature, "base64url"),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    { name: "without clientId", identity: () => new WorkersWebIdentity(pem), endpoint, message: /clientId is required/ },
+    { name: "with a keyId string and no clientId", identity: () => new WorkersWebIdentity(pem, "test-key"), endpoint, message: /clientId is required/ },
+    { name: "with an empty endpoint", identity: () => new WorkersWebIdentity(pem, { clientId: "client-abc" }), endpoint: "", message: /endpoint is required/ },
+  ])("throws ConfigurationError $name", async ({ identity, endpoint, message }) => {
+    const promise = identity().clientAuthentication("https://zone.keycard.cloud", endpoint);
+
+    await expect(promise).rejects.toThrow(ConfigurationError);
+    await expect(promise).rejects.toThrow(message);
+  });
+});
+
+describe("requireClientAuthentication with the Workers credentials", () => {
+  const pem = generateRsaPem("pkcs8");
+
+  it.each([
+    { name: "WorkersClientSecret", credential: () => new WorkersClientSecret("app-123", "secret-456") },
+    { name: "WorkersWebIdentity with clientId", credential: () => new WorkersWebIdentity(pem, { clientId: "client-abc" }) },
+  ])("accepts $name", ({ credential }) => {
+    const c = credential();
+
+    expect(requireClientAuthentication(c, "device grant")).toBe(c);
+  });
+
+  it("rejects WorkersWebIdentity without clientId before any request", () => {
+    expect(() => requireClientAuthentication(new WorkersWebIdentity(pem), "device grant")).toThrow(
+      ConfigurationError,
+    );
   });
 });

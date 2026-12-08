@@ -211,3 +211,8 @@ interface AuthInfo {
 `(privateKeyPem, keyId?)`. Token exchange uses `KEYCARD_CLIENT_ID` for `iss` and
 `sub` unless `resource_client_id` overrides it. If neither is set, it uses the
 key ID (`worker-key` by default).
+
+Both provide `clientAuthentication(issuer, endpoint)`, which the device grant and
+refresh with a credential in `@keycardai/oauth` require. `WorkersWebIdentity`
+needs a `clientId` for it: set `KEYCARD_CLIENT_ID`, or pass
+`new WorkersWebIdentity(pem, { clientId })`.

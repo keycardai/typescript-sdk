@@ -9,7 +9,11 @@ export {
   WorkersClientSecret,
   WorkersWebIdentity,
 } from "./credentials.js";
-export type { ApplicationCredential } from "./credentials.js";
+export type {
+  ApplicationCredential,
+  ClientAuthentication,
+  WorkersWebIdentityOptions,
+} from "./credentials.js";
 
 // Token cache
 export { IsolateSafeTokenCache } from "./tokenCache.js";

@@ -110,6 +110,9 @@ async function buildMetadataOptions<Env extends KeycardEnv>(
 
 /**
  * Resolves the appropriate ApplicationCredential from env bindings.
+ * `KEYCARD_PRIVATE_KEY` selects `WorkersWebIdentity`, with `KEYCARD_CLIENT_ID`
+ * as its `clientId` when set. Otherwise `KEYCARD_CLIENT_ID` and
+ * `KEYCARD_CLIENT_SECRET` select `WorkersClientSecret`.
  *
  * Useful when building an IsolateSafeTokenCache outside of createKeycardWorker.
  */

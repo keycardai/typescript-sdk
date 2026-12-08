@@ -7,7 +7,7 @@ import type { TokenExchangeRequest } from "@keycardai/oauth/tokenExchange";
 
 import { omitWhenPrinted } from "./printed.js";
 
-export type { ApplicationCredential } from "@keycardai/oauth/credentials";
+export type { ApplicationCredential, ClientAuthentication } from "@keycardai/oauth/credentials";
 
 const JWT_BEARER_ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
@@ -32,6 +32,10 @@ export class WorkersClientSecret implements ApplicationCredential {
     return omitWhenPrinted({ clientId: this.#clientId, clientSecret: this.#clientSecret }, "ClientAuth", ["clientSecret"]);
   }
 
+  /**
+   * Returns an HTTP Basic `Authorization` header. `form` is empty. The
+   * credential is single-zone, so `issuer` does not select anything.
+   */
   async clientAuthentication(_issuer: string, _endpoint: string): Promise<ClientAuthentication> {
     return createClientAuthentication(
       { Authorization: basicAuthorization(this.#clientId, this.#clientSecret) },
@@ -55,6 +59,17 @@ export class WorkersClientSecret implements ApplicationCredential {
 // WorkersWebIdentity — private_key_jwt credential for Workers (RFC 7523)
 // =============================================================================
 
+export interface WorkersWebIdentityOptions {
+  /** The `kid` of the key in the public JWKS. Defaults to `"worker-key"`. */
+  keyId?: string;
+  /**
+   * The registered OAuth client identifier (the Keycard application-credential
+   * `identifier`), signed as the `iss` and `sub` of the client assertion.
+   * Required for `clientAuthentication`. An empty string counts as not set.
+   */
+  clientId?: string;
+}
+
 export class WorkersWebIdentity implements ApplicationCredential {
   #privateKeyPem: string;
   #keyId: string;
@@ -63,11 +78,14 @@ export class WorkersWebIdentity implements ApplicationCredential {
   #publicJwk?: Record<string, unknown>;
   #importPromise?: Promise<void>;
 
-  constructor(privateKeyPem: string, options?: string | { keyId?: string; clientId?: string }) {
+  constructor(privateKeyPem: string, keyId?: string);
+  constructor(privateKeyPem: string, options?: WorkersWebIdentityOptions);
+  constructor(privateKeyPem: string, keyIdOrOptions?: string | WorkersWebIdentityOptions) {
+    const options =
+      typeof keyIdOrOptions === "string" ? { keyId: keyIdOrOptions } : (keyIdOrOptions ?? {});
     this.#privateKeyPem = privateKeyPem;
-    this.#keyId = (typeof options === "string" ? options : options?.keyId) ?? "worker-key";
-    const clientId = typeof options === "string" ? undefined : options?.clientId;
-    this.#clientId = clientId || undefined;
+    this.#keyId = options.keyId ?? "worker-key";
+    this.#clientId = options.clientId || undefined;
   }
 
   getAuth(): null {
@@ -95,6 +113,12 @@ export class WorkersWebIdentity implements ApplicationCredential {
     }, "TokenExchangeRequest", TOKEN_EXCHANGE_SECRETS);
   }
 
+  /**
+   * Returns a newly signed `client_assertion` and its `client_assertion_type`.
+   * `headers` is empty. The assertion's `iss` and `sub` are `clientId`, its
+   * `aud` is `endpoint`, and its `jti` is new on every call. Throws
+   * `ConfigurationError` when `clientId` is not set.
+   */
   async clientAuthentication(_issuer: string, endpoint: string): Promise<ClientAuthentication> {
     const clientId = this.#requireClientId();
     if (!endpoint) {
@@ -107,6 +131,7 @@ export class WorkersWebIdentity implements ApplicationCredential {
     });
   }
 
+  /** Throws `ConfigurationError` when `clientId` is not set. */
   checkClientAuthentication(): void {
     this.#requireClientId();
   }
@@ -120,6 +145,7 @@ export class WorkersWebIdentity implements ApplicationCredential {
     return this.#clientId;
   }
 
+  /** Signs an RFC 7523 client assertion that expires 300 seconds after issue. */
   #signAssertion(issuer: string, audience: string): Promise<string> {
     const keyring = new WorkersPrivateKeyring(this.#cryptoKey!, this.#keyId, issuer);
     const signer = new JWTSigner(keyring);

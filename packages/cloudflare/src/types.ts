@@ -8,11 +8,15 @@ export interface KeycardEnv {
   /** Keycard Zone URL (issuer) for JWKS discovery and metadata. */
   KEYCARD_ISSUER: string;
 
-  // Option A: Client credentials (client_id + client_secret)
+  /**
+   * The registered OAuth client identifier. With `KEYCARD_CLIENT_SECRET` it
+   * selects `WorkersClientSecret`. With `KEYCARD_PRIVATE_KEY` it is the
+   * `WorkersWebIdentity` `clientId`, which client authentication requires.
+   */
   KEYCARD_CLIENT_ID?: string;
   KEYCARD_CLIENT_SECRET?: string;
 
-  // Option B: Web identity (private_key_jwt — no client secret needed)
+  /** PKCS#8 private key PEM. Selects `WorkersWebIdentity` (private_key_jwt). */
   KEYCARD_PRIVATE_KEY?: string;
 
   /** Upstream resource URL for token exchange (e.g. "https://api.github.com"). */

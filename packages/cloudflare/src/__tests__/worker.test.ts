@@ -1,6 +1,7 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import type { AuthInfo, KeycardEnv } from "../types.js";
+import { requireClientAuthentication } from "@keycardai/oauth/credentials";
 
 // Mock auth and metadata modules
 jest.unstable_mockModule("../auth.js", () => ({
@@ -196,5 +197,33 @@ describe("resolveCredential", () => {
         message: "Missing Keycard credentials in env. Set either KEYCARD_PRIVATE_KEY (WebIdentity) " +
           "or KEYCARD_CLIENT_ID + KEYCARD_CLIENT_SECRET (ClientSecret).",
       }));
+  });
+
+  // requireClientAuthentication runs checkClientAuthentication without
+  // signing, so the fake key is never imported.
+  it.each([
+    {
+      name: "client secret",
+      env: { KEYCARD_CLIENT_ID: "app-123", KEYCARD_CLIENT_SECRET: "secret-456" },
+      ok: true,
+    },
+    {
+      name: "private key and client ID",
+      env: { KEYCARD_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----", KEYCARD_CLIENT_ID: "app-123" },
+      ok: true,
+    },
+    {
+      name: "private key without client ID",
+      env: { KEYCARD_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----" },
+      ok: false,
+    },
+  ])("client authentication with $name: allowed=$ok", ({ env, ok }) => {
+    const credential = resolveCredential({ KEYCARD_ISSUER: "https://auth.keycard.ai", ...env });
+
+    if (ok) {
+      expect(requireClientAuthentication(credential, "device grant")).toBe(credential);
+    } else {
+      expect(() => requireClientAuthentication(credential, "device grant")).toThrow(ConfigurationError);
+    }
   });
 });
