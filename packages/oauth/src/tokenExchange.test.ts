@@ -107,7 +107,7 @@ describe('TokenExchangeClient', () => {
     expect({ ...token }).toStrictEqual({ accessToken: 'k', tokenType: 'Bearer' });
   });
 
-  it.each([7, true, {}, ['Bearer']])('rejects a token_type of %j that is not a string', async (tokenType) => {
+  it.each([7, true, {}, ['Bearer']])('row 31a: rejects a token_type of %j that is not a string', async (tokenType) => {
     fetchMock.mockImplementation(async (input: FetchInput) =>
       input === TOKEN_ENDPOINT ? Response.json({ access_token: 'k', token_type: tokenType }) : mockMetadataResponse(),
     );

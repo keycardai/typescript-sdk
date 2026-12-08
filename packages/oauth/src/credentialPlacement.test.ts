@@ -24,8 +24,13 @@ function password(method: unknown, username = 'plaid-client-id', accessToken = '
   return { accessToken, tokenType: 'Keycard-Password', username, method };
 }
 
-/** The presentation with header names lowercased, since header names compare without regard to case. */
+/**
+ * The presentation with header names lowercased, since header names compare
+ * without regard to case. Fails on two header names that differ only in case.
+ */
 function normalized(p: TokenPresentation) {
+  const names = Object.keys(p.headers).map((k) => k.toLowerCase());
+  expect(new Set(names).size).toBe(names.length);
   return {
     headers: Object.fromEntries(Object.entries(p.headers).map(([k, v]) => [k.toLowerCase(), v])),
     query: { ...p.query },
@@ -250,6 +255,7 @@ describe('tokenPresentation', () => {
     expect(placementError.reason).toBe(reason);
     expect(placementError.retryable).toBe(false);
     expect(placementError.message).not.toContain(SECRET);
+    if (token?.userId) expect(placementError.message).not.toContain(token.userId);
   });
 
   it('refuses a missing token response', () => {
@@ -266,9 +272,15 @@ describe('defaultAllowRedirect', () => {
     ['https://a.example/x', 'http://a.example/x', false],
     ['https://a.example/x', 'https://b.example/x', false],
     ['https://a.example/x', 'https://a.example:8443/x', false],
+  ])('row 48: %s to %s is %s', (from, to, expected) => {
+    expect(defaultAllowRedirect(from, to)).toBe(expected);
+    expect(defaultAllowRedirect(new URL(from), new URL(to))).toBe(expected);
+  });
+
+  it.each([
     ['https://A.EXAMPLE/x', 'https://a.example/y', true],
     ['urn:example:a', 'urn:example:a', false],
-  ])('row 48: %s to %s is %s', (from, to, expected) => {
+  ])('%s to %s is %s', (from, to, expected) => {
     expect(defaultAllowRedirect(from, to)).toBe(expected);
     expect(defaultAllowRedirect(new URL(from), new URL(to))).toBe(expected);
   });

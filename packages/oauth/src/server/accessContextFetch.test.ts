@@ -84,6 +84,22 @@ async function rejection(promise: Promise<unknown>): Promise<Error> {
   throw new Error('expected a rejection');
 }
 
+/**
+ * Awaits a rejection and checks that it is a CredentialPlacementError with
+ * `reason` and `tokenType`. A non-empty token type is also in the message.
+ */
+async function placementRejection(
+  promise: Promise<unknown>,
+  reason: string,
+  tokenType = '',
+): Promise<CredentialPlacementError> {
+  const error = await rejection(promise);
+  expect(error).toBeInstanceOf(CredentialPlacementError);
+  expect(error).toMatchObject({ reason, tokenType });
+  if (tokenType) expect(error.message).toContain(`token_type "${tokenType}"`);
+  return error as CredentialPlacementError;
+}
+
 describe('AccessContext.httpClient applying', () => {
   // Each row: the token for API, the request, and what the server receives.
   const rows: [string, TokenResponse, string, RequestInit, (s: Sent) => void][] = [
@@ -183,22 +199,18 @@ describe('AccessContext.httpClient sending', () => {
   it('row 27: refuses a token it cannot place', async () => {
     const server = fakeServer();
     const { fetch } = client({ [API]: { accessToken: 'k', tokenType: 'Keycard-API-Key' } }, server);
-    const error = await rejection(fetch(`${API}/x`));
-    expect(error).toBeInstanceOf(CredentialPlacementError);
-    expect((error as CredentialPlacementError).reason).toBe('invalid_method');
+    await placementRejection(fetch(`${API}/x`), 'invalid_method', 'Keycard-API-Key');
     expect(server.sent).toHaveLength(0);
   });
 
   it('row 28: refuses an http resource that is not loopback', async () => {
     const server = fakeServer();
     const { fetch } = client({ 'http://api.example': { accessToken: 'k', tokenType: 'Bearer' } }, server);
-    const error = await rejection(fetch('http://api.example/x'));
-    expect(error).toMatchObject({ reason: 'invalid_origin', tokenType: 'Bearer' });
-    expect(error.message).toContain('token_type "Bearer"');
+    await placementRejection(fetch('http://api.example/x'), 'invalid_origin', 'Bearer');
     expect(server.sent).toHaveLength(0);
   });
 
-  it('throws a recorded resource error before it checks the origin', async () => {
+  it('row 34a: throws a recorded resource error before it checks the origin', async () => {
     const server = fakeServer();
     const ctx = new AccessContext();
     ctx.setResourceError('http://api.example', { message: 'denied' });
@@ -272,8 +284,7 @@ describe('AccessContext.httpClient sending', () => {
   it('row 33c: refuses two resources with the same longest path', async () => {
     const server = fakeServer();
     const { fetch } = client({ [`${API}/mcp`]: headerKey(), [`${API}/mcp/`]: headerKey() }, server);
-    const error = await rejection(fetch(`${API}/mcp/x`));
-    expect((error as CredentialPlacementError).reason).toBe('ambiguous_resource');
+    await placementRejection(fetch(`${API}/mcp/x`), 'ambiguous_resource');
     expect(server.sent).toHaveLength(0);
   });
 
@@ -308,13 +319,14 @@ describe('AccessContext.httpClient sending', () => {
   it('row 37: removes a placed query parameter from a send error', async () => {
     // The fake fails the way node-fetch does, with the URL in the message.
     const key = 'query-secret';
-    const fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const send = jest.fn(async (input: RequestInfo | URL) => {
       throw new TypeError(`request to ${String(input)} failed`, {
         cause: new Error(`connect ECONNREFUSED for ${String(input)}`),
       });
-    }) as unknown as typeof globalThis.fetch;
+    });
     const ctx = new AccessContext({ [API]: queryKey(key) });
-    const error = await rejection(ctx.httpClient({ fetch })(`${API}/mcp`));
+    const error = await rejection(ctx.httpClient({ fetch: send as unknown as typeof fetch })(`${API}/mcp`));
+    expect(send.mock.calls.map(([input]) => String(input))).toStrictEqual([`${API}/mcp?api_key=${key}`]);
     expect(error).toBeInstanceOf(TypeError);
     expect(error.cause).toBeInstanceOf(Error);
     for (let e: unknown = error; e instanceof Error; e = (e as { cause?: unknown }).cause) {
@@ -391,16 +403,14 @@ describe('AccessContext.httpClient paths', () => {
   ])('rows 48, 48a: refuses %s with invalid_path', async (path) => {
     const server = fakeServer();
     const { fetch } = client(tokens, server);
-    const error = await rejection(fetch(`${API}${path}`));
-    expect((error as CredentialPlacementError).reason).toBe('invalid_path');
+    await placementRejection(fetch(`${API}${path}`), 'invalid_path');
     expect(server.sent).toHaveLength(0);
   });
 
   it('row 50: refuses a redirect hop with a dot segment', async () => {
     const server = fakeServer(() => redirect('/a/%2e%2e/b'));
     const { fetch } = client(tokens, server);
-    const error = await rejection(fetch(`${API}/a`));
-    expect((error as CredentialPlacementError).reason).toBe('invalid_path');
+    await placementRejection(fetch(`${API}/a`), 'invalid_path');
     expect(server.sent).toHaveLength(1);
   });
 
@@ -419,16 +429,14 @@ describe('AccessContext.httpClient paths', () => {
   ])('refuses %j with invalid_path', async (url) => {
     const server = fakeServer();
     const { fetch } = client(tokens, server);
-    const error = await rejection(fetch(url));
-    expect((error as CredentialPlacementError).reason).toBe('invalid_path');
+    await placementRejection(fetch(url), 'invalid_path');
     expect(server.sent).toHaveLength(0);
   });
 
   it.each(['\\a\\..\\b', '/a/.\t./b'])('refuses a redirect hop to %j with invalid_path', async (location) => {
     const server = fakeServer(() => redirect(location));
     const { fetch } = client(tokens, server);
-    const error = await rejection(fetch(`${API}/a`));
-    expect((error as CredentialPlacementError).reason).toBe('invalid_path');
+    await placementRejection(fetch(`${API}/a`), 'invalid_path');
     expect(server.sent).toHaveLength(1);
   });
 
@@ -479,9 +487,7 @@ describe('AccessContext.httpClient redirects', () => {
     async (location) => {
       const server = fakeServer(() => redirect(location));
       const { fetch } = client({ [API]: headerKey() }, server);
-      const error = await rejection(fetch(`${API}/mcp`));
-      expect(error).toMatchObject({ reason: 'redirect_refused', tokenType: 'Keycard-API-Key' });
-      expect(error.message).toContain('token_type "Keycard-API-Key"');
+      const error = await placementRejection(fetch(`${API}/mcp`), 'redirect_refused', 'Keycard-API-Key');
       expect(error.message).toContain(new URL(location).host);
       expect(error.message).not.toContain(location);
       expect(server.sent).toHaveLength(1);
@@ -491,8 +497,7 @@ describe('AccessContext.httpClient redirects', () => {
   it('row 39: does not put a query credential in a redirect error', async () => {
     const server = fakeServer(() => redirect('https://other.example/mcp?api_key=query-secret'));
     const { fetch } = client({ [API]: queryKey('query-secret') }, server);
-    const error = await rejection(fetch(`${API}/mcp`));
-    expect((error as CredentialPlacementError).reason).toBe('redirect_refused');
+    const error = await placementRejection(fetch(`${API}/mcp`), 'redirect_refused', 'Keycard-API-Key');
     expect(error.message).not.toContain('query-secret');
   });
 
@@ -523,8 +528,7 @@ describe('AccessContext.httpClient redirects', () => {
         return defaultAllowRedirect(from, to);
       },
     });
-    const error = await rejection(fetch(`${API}/a`));
-    expect((error as CredentialPlacementError).reason).toBe('redirect_refused');
+    await placementRejection(fetch(`${API}/a`), 'redirect_refused', 'Keycard-API-Key');
     expect(calls).toStrictEqual([
       [`${API}/a`, `${API}/b`],
       [`${API}/b`, 'https://other.example/c'],
@@ -535,8 +539,7 @@ describe('AccessContext.httpClient redirects', () => {
   it('row 43: refuses a hop allowRedirect refuses', async () => {
     const server = fakeServer(() => redirect('/other'));
     const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect: () => false });
-    const error = await rejection(fetch(`${API}/x`));
-    expect((error as CredentialPlacementError).reason).toBe('redirect_refused');
+    await placementRejection(fetch(`${API}/x`), 'redirect_refused', 'Keycard-API-Key');
     expect(server.sent).toHaveLength(1);
   });
 
@@ -563,13 +566,22 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent[1].headers.has('x-api-key')).toBe(false);
   });
 
-  it('row 46: leaves a request without a credential to the base fetch', async () => {
-    // The client passes the request to the base fetch unchanged.
-    const server = fakeServer();
-    const { fetch } = client({ [API]: headerKey() }, server);
-    await fetch('https://other.example/x');
-    expect(server.mock).toHaveBeenCalledWith('https://other.example/x', undefined);
-    expect(server.sent[0].headers.has('x-api-key')).toBe(false);
+  it('row 46: a request without a credential follows its redirect into a resource without the credential', async () => {
+    // The client passes the request to the base fetch unchanged. This base
+    // fetch follows redirects, as globalThis.fetch does.
+    const server = fakeServer((url) => (url.origin === 'https://other.example' ? redirect(`${API}/x`) : new Response('ok')));
+    const following = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const response = await server.fetch(input, init);
+      const location = response.headers.get('location');
+      return location === null ? response : server.fetch(location, init);
+    };
+    const ctx = new AccessContext({ [API]: headerKey() });
+    await ctx.httpClient({ fetch: following })('https://other.example/x');
+    expect(server.mock).toHaveBeenNthCalledWith(1, 'https://other.example/x', undefined);
+    expect(server.sent.map(summary)).toStrictEqual([
+      { url: 'https://other.example/x', authorization: null, apiKey: null, cookie: null },
+      { url: `${API}/x`, authorization: null, apiKey: null, cookie: null },
+    ]);
   });
 
   it('row 46a: does not restore the credential after a hop without it', async () => {
@@ -609,30 +621,28 @@ describe('AccessContext.httpClient redirects', () => {
     expect(allowAll.sent[1].url).toBe('https://other.example/mcp?x=1');
 
     const byDefault = fakeServer(() => redirect(location));
-    const error = await rejection(client({ [API]: queryKey('query-secret') }, byDefault).fetch(`${API}/mcp`));
-    expect((error as CredentialPlacementError).reason).toBe('redirect_refused');
+    const error = await placementRejection(client({ [API]: queryKey('query-secret') }, byDefault).fetch(`${API}/mcp`), 'redirect_refused', 'Keycard-API-Key');
     expect(error.message).not.toContain('query-secret');
+    expect(byDefault.sent).toHaveLength(1);
   });
 
   it('row 51: stops at the 11th redirect', async () => {
     const server = fakeServer(() => redirect('/a'));
     const { fetch } = client({ [API]: headerKey() }, server);
-    const error = await rejection(fetch(`${API}/a`));
-    expect(error).toMatchObject({ reason: 'too_many_redirects', tokenType: 'Keycard-API-Key' });
-    expect(error.message).toContain('token_type "Keycard-API-Key"');
+    await placementRejection(fetch(`${API}/a`), 'too_many_redirects', 'Keycard-API-Key');
     expect(server.sent).toHaveLength(11);
   });
 
   // Each row: the token for /a, and the first hop's URL, Authorization, X-API-Key and Cookie.
   const leaving: [string, TokenResponse, Summary][] = [
-    ['a header', headerKey(), { url: `${API}/a/1`, authorization: null, apiKey: 'k', cookie: 'session=1' }],
+    ['row 46c: a header', headerKey(), { url: `${API}/a/1`, authorization: null, apiKey: 'k', cookie: 'session=1' }],
     ['Bearer', { accessToken: 'k', tokenType: 'Bearer' }, { url: `${API}/a/1`, authorization: 'Bearer k', apiKey: null, cookie: 'session=1' }],
     ['a scheme', apiKey({ in: 'scheme', name: 'Token' }), { url: `${API}/a/1`, authorization: 'Token k', apiKey: null, cookie: 'session=1' }],
     ['a cookie', apiKey({ in: 'cookie', name: 'X-API-KEY' }), { url: `${API}/a/1`, authorization: null, apiKey: null, cookie: 'session=1; X-API-KEY=k' }],
     ['a query parameter', queryKey(), { url: `${API}/a/1?api_key=k`, authorization: null, apiKey: null, cookie: 'session=1' }],
   ];
 
-  it.each(leaving)('removes %s and the caller Authorization on a same-origin hop that leaves the resource', async (_name, token, first) => {
+  it.each(leaving)('%s placement: removes the credential and the caller Authorization on a same-origin hop that leaves the resource', async (_name, token, first) => {
     const server = fakeServer((url) => (url.pathname === '/a/1' ? redirect('/public') : new Response('ok')));
     const { fetch } = client({ [`${API}/a`]: token }, server);
     await fetch(`${API}/a/1`, { headers: { Authorization: 'Bearer app', Cookie: 'session=1' } });
