@@ -179,8 +179,12 @@ function referencePath(ref: string): string | undefined {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
+/**
+ * Reports whether `path` has a `.` or `..` segment after one percent-decoding.
+ * Only `%2E` and `%2F` can make such a segment, so only they are decoded.
+ */
 export function hasDotSegment(path: string): boolean {
-  const decoded = path.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  const decoded = path.replace(/%2e/gi, ".").replace(/%2f/gi, "/");
   return decoded.split("/").some((segment) => segment === "." || segment === "..");
 }
 
