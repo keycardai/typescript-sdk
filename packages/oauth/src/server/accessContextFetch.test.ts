@@ -308,6 +308,31 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent).toHaveLength(0);
   });
 
+  it('keeps a query parameter whose name is not valid percent-encoding', async () => {
+    const server = fakeServer();
+    const { fetch } = client({ [API]: queryKey() }, server);
+    await fetch(`${API}/x?%zz=1&api_key=old`);
+    expect(server.sent[0].url).toBe(`${API}/x?%zz=1&api_key=k`);
+  });
+
+  it('refuses a token_type that is not a string with unsupported_token_type', async () => {
+    const server = fakeServer();
+    const { fetch } = client({ [API]: { accessToken: 'k', tokenType: 7 as unknown as string } }, server);
+    await placementRejection(fetch(`${API}/x`), 'unsupported_token_type');
+    expect(server.sent).toHaveLength(0);
+  });
+
+  it('throws a send error unchanged when no query parameter is placed', async () => {
+    const failure = new TypeError(`request to ${API}/x failed`);
+    const send = jest.fn(async () => {
+      throw failure;
+    });
+    const ctx = new AccessContext({ [API]: headerKey() });
+    const error = await rejection(ctx.httpClient({ fetch: send as unknown as typeof fetch })(`${API}/x`));
+    expect(error).toBe(failure);
+    expect(error.message).toBe(`request to ${API}/x failed`);
+  });
+
   it('row 36: uses a token set after the client is made', async () => {
     const server = fakeServer();
     const { ctx, fetch } = client({ [API]: headerKey('old') }, server);
@@ -670,6 +695,39 @@ describe('AccessContext.httpClient redirects', () => {
       first,
       { url: `${API}/public`, authorization: null, apiKey: null, cookie: 'session=1' },
     ]);
+  });
+
+  // A relative-path Location is resolved against the hop before the path
+  // check, so its dot segments say where it goes.
+  it.each([
+    ['2', `${API}/a/2`, 'ka'],
+    ['../b/2', `${API}/b/2`, null],
+  ])('follows the relative Location %j to %s with X-API-Key %j', async (location, hop, key) => {
+    const server = fakeServer((url) => (url.pathname === '/a/1' ? redirect(location) : new Response('ok')));
+    const { fetch } = client({ [`${API}/a`]: headerKey('ka'), [`${API}/b`]: headerKey('kb') }, server);
+    await fetch(`${API}/a/1`);
+    expect(server.sent.map((s) => [s.url, s.headers.get('x-api-key')])).toStrictEqual([
+      [`${API}/a/1`, 'ka'],
+      [hop, key],
+    ]);
+  });
+
+  it('removes the Cookie header on a hop without the credential when the placed cookie was the only one', async () => {
+    const server = fakeServer((url) => (url.pathname === '/a/1' ? redirect('/public') : new Response('ok')));
+    const { fetch } = client({ [`${API}/a`]: apiKey({ in: 'cookie', name: 'X-API-KEY' }) }, server);
+    await fetch(`${API}/a/1`, { headers: { Cookie: 'X-API-KEY=caller' } });
+    expect(server.sent.map(summary)).toStrictEqual([
+      { url: `${API}/a/1`, authorization: null, apiKey: null, cookie: 'X-API-KEY=k' },
+      { url: `${API}/public`, authorization: null, apiKey: null, cookie: null },
+    ]);
+  });
+
+  it('returns a manual redirect unchanged when no query parameter is placed', async () => {
+    const server = fakeServer(() => redirect('/b?x=1'));
+    const { fetch } = client({ [API]: headerKey() }, server);
+    const response = await fetch(`${API}/a`, { redirect: 'manual' });
+    expect([response.status, response.headers.get('location'), response.url]).toStrictEqual([302, '/b?x=1', `${API}/a`]);
+    expect(server.sent).toHaveLength(1);
   });
 
   it('returns a redirect with the placed query parameter removed when redirect is manual', async () => {

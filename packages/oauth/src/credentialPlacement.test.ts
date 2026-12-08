@@ -164,6 +164,18 @@ describe('tokenPresentation', () => {
     ],
     ['row 38: password in the API-key shape', password({ in: 'header', name: 'X-Secret' }, 'u', SECRET), 'invalid_method'],
     [
+      'password entry in the query with an empty name',
+      password({ username: { in: 'header', name: 'X-User' }, password: { in: 'query', name: '' } }, 'u', SECRET),
+      'invalid_method',
+    ],
+    ['access_token that is not a string', { accessToken: 7 as unknown as string, tokenType: 'Bearer' }, 'invalid_credential'],
+    ['user_id that is not a string', { accessToken: SECRET, tokenType: 'Basic', userId: 7 as unknown as string }, 'invalid_credential'],
+    [
+      'username that is not a string',
+      password({ username: { in: 'header', name: 'X-User' }, password: { in: 'header', name: 'X-Secret' } }, 7 as unknown as string, SECRET),
+      'invalid_credential',
+    ],
+    [
       'row 39: password entry in a cookie',
       password({ username: { in: 'header', name: 'X-User' }, password: { in: 'cookie', name: 'pw' } }, 'u', SECRET),
       'invalid_method',
@@ -255,7 +267,7 @@ describe('tokenPresentation', () => {
     expect(placementError.reason).toBe(reason);
     expect(placementError.retryable).toBe(false);
     expect(placementError.message).not.toContain(SECRET);
-    if (token?.userId) expect(placementError.message).not.toContain(token.userId);
+    if (typeof token?.userId === 'string') expect(placementError.message).not.toContain(token.userId);
   });
 
   it('refuses a missing token response', () => {
