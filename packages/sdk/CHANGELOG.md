@@ -1,3 +1,7 @@
+## 2.0.3-keycardai-sdk (2026-12-08)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.45.0`.
+
 ## 2.0.2-keycardai-sdk (2026-12-03)
 
 - Released for the dependency bump: `@keycardai/oauth` to `^0.44.1`.
