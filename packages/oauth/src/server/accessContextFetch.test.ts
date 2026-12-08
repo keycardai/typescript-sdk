@@ -6,9 +6,9 @@ import { CredentialPlacementError, ResourceAccessError } from '../errors.js';
 import type { TokenResponse } from '../tokenExchange.js';
 
 // The "Sending requests" rows of the AccessContext spec,
-// specs/delegated-access/access-context.md in keycard-sdk-spec. Each case
-// cites its row. Every request goes to a fake base fetch; nothing reaches the
-// network.
+// specs/delegated-access/access-context.md in keycard-sdk-spec. A case for a
+// spec row starts its title with the row. Every request goes to a fake base
+// fetch. Nothing reaches the network.
 
 const API = 'https://api.example';
 
@@ -36,6 +36,23 @@ function fakeServer(answer: (url: URL, n: number) => Response = () => new Respon
     return answer(new URL(request.url), sent.length - 1);
   });
   return { sent, fetch: fetch as unknown as typeof globalThis.fetch, mock: fetch };
+}
+
+interface Summary {
+  url: string;
+  authorization: string | null;
+  apiKey: string | null;
+  cookie: string | null;
+}
+
+/** The fields of a sent request that can hold a placed credential. */
+function summary(s: Sent): Summary {
+  return {
+    url: s.url,
+    authorization: s.headers.get('authorization'),
+    apiKey: s.headers.get('x-api-key'),
+    cookie: s.headers.get('cookie'),
+  };
 }
 
 function redirect(location: string, status = 302): Response {
@@ -71,16 +88,14 @@ describe('AccessContext.httpClient applying', () => {
   // Each row: the token for API, the request, and what the server receives.
   const rows: [string, TokenResponse, string, RequestInit, (s: Sent) => void][] = [
     [
-      // Spec row 17.
-      'a scheme placement replaces Authorization',
+      'row 17: a scheme placement replaces Authorization',
       apiKey({ in: 'scheme', name: 'Token' }),
       `${API}/x`,
       { headers: { Authorization: 'Bearer old' } },
       (s) => expect(s.headers.get('authorization')).toBe('Token k'),
     ],
     [
-      // Spec row 18.
-      'a header placement removes Authorization',
+      'row 18: a header placement removes Authorization',
       headerKey(),
       `${API}/x`,
       { headers: { Authorization: 'Bearer old' } },
@@ -90,8 +105,7 @@ describe('AccessContext.httpClient applying', () => {
       },
     ],
     [
-      // Spec row 19.
-      'a query placement removes Authorization',
+      'row 19: a query placement removes Authorization',
       queryKey(),
       `${API}/x`,
       { headers: { Authorization: 'Bearer old' } },
@@ -101,56 +115,49 @@ describe('AccessContext.httpClient applying', () => {
       },
     ],
     [
-      // Spec row 20.
-      'a header placement replaces a header of any case',
+      'row 20: a header placement replaces a header of any case',
       headerKey(),
       `${API}/x`,
       { headers: { 'x-api-key': 'old' } },
       (s) => expect(s.headers.get('x-api-key')).toBe('k'),
     ],
     [
-      // Spec row 21.
-      'a query value is form-encoded at the end',
+      'row 21: a query value is form-encoded at the end',
       queryKey('a b&c'),
       `${API}/mcp?x=1`,
       {},
       (s) => expect(s.url).toBe(`${API}/mcp?x=1&api_key=a+b%26c`),
     ],
     [
-      // Spec row 22.
-      'a query placement replaces every parameter of its name',
+      'row 22: a query placement replaces every parameter of its name',
       queryKey(),
       `${API}/mcp?api_key=old&x=1&api_key=old2&y=%2F`,
       {},
       (s) => expect(s.url).toBe(`${API}/mcp?x=1&y=%2F&api_key=k`),
     ],
     [
-      // Spec row 23.
-      'query names compare form-decoded and with case',
+      'row 23: query names compare form-decoded and with case',
       queryKey(),
       `${API}/mcp?api%5Fkey=old&API_KEY=1`,
       {},
       (s) => expect(s.url).toBe(`${API}/mcp?API_KEY=1&api_key=k`),
     ],
     [
-      // Spec row 24.
-      'a cookie placement goes at the end',
+      'row 24: a cookie placement goes at the end',
       apiKey({ in: 'cookie', name: 'X-API-KEY' }),
       `${API}/x`,
       { headers: { Cookie: 'a=1; X-API-KEY=old; b=2' } },
       (s) => expect(s.headers.get('cookie')).toBe('a=1; b=2; X-API-KEY=k'),
     ],
     [
-      // Spec row 25.
-      'cookie names compare with case',
+      'row 25: cookie names compare with case',
       apiKey({ in: 'cookie', name: 'X-API-KEY' }),
       `${API}/x`,
       { headers: { Cookie: 'x-api-key=1' } },
       (s) => expect(s.headers.get('cookie')).toBe('x-api-key=1; X-API-KEY=k'),
     ],
     [
-      // Spec row 26.
-      'two Cookie headers become one',
+      'row 26: two Cookie headers become one',
       apiKey({ in: 'cookie', name: 'X-API-KEY' }),
       `${API}/x`,
       {
@@ -173,8 +180,7 @@ describe('AccessContext.httpClient applying', () => {
 });
 
 describe('AccessContext.httpClient sending', () => {
-  it('refuses a token it cannot place (row 27)', async () => {
-    // Spec row 27.
+  it('row 27: refuses a token it cannot place', async () => {
     const server = fakeServer();
     const { fetch } = client({ [API]: { accessToken: 'k', tokenType: 'Keycard-API-Key' } }, server);
     const error = await rejection(fetch(`${API}/x`));
@@ -183,17 +189,26 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent).toHaveLength(0);
   });
 
-  it('refuses an http resource that is not loopback (row 28)', async () => {
-    // Spec row 28.
+  it('row 28: refuses an http resource that is not loopback', async () => {
     const server = fakeServer();
     const { fetch } = client({ 'http://api.example': { accessToken: 'k', tokenType: 'Bearer' } }, server);
     const error = await rejection(fetch('http://api.example/x'));
-    expect((error as CredentialPlacementError).reason).toBe('invalid_origin');
+    expect(error).toMatchObject({ reason: 'invalid_origin', tokenType: 'Bearer' });
+    expect(error.message).toContain('token_type "Bearer"');
     expect(server.sent).toHaveLength(0);
   });
 
-  it('sends a request unchanged when no resource is a URL (row 29)', async () => {
-    // Spec row 29.
+  it('throws a recorded resource error before it checks the origin', async () => {
+    const server = fakeServer();
+    const ctx = new AccessContext();
+    ctx.setResourceError('http://api.example', { message: 'denied' });
+    const error = await rejection(ctx.httpClient({ fetch: server.fetch })('http://api.example/x'));
+    expect(error).toBeInstanceOf(ResourceAccessError);
+    expect((error as ResourceAccessError).errorType).toBe('resource_error');
+    expect(server.sent).toHaveLength(0);
+  });
+
+  it('row 29: sends a request unchanged when no resource is a URL', async () => {
     const server = fakeServer();
     const bearer = { accessToken: 'k', tokenType: 'Bearer' };
     const { fetch } = client({ 'api.example': bearer, 'urn:example:api': bearer }, server);
@@ -204,9 +219,8 @@ describe('AccessContext.httpClient sending', () => {
   });
 
   it.each(['http://localhost:8080', 'http://127.0.0.1', 'http://[::1]:3000'])(
-    'sends to the loopback http resource %s (row 30)',
+    'row 30: sends to the loopback http resource %s',
     async (resource) => {
-      // Spec row 30.
       const server = fakeServer();
       const { fetch } = client({ [resource]: { accessToken: 't', tokenType: 'Bearer' } }, server);
       await fetch(`${resource}/x`);
@@ -214,16 +228,14 @@ describe('AccessContext.httpClient sending', () => {
     },
   );
 
-  it('matches a resource with the default port (row 31)', async () => {
-    // Spec row 31.
+  it('row 31: matches a resource with the default port', async () => {
     const server = fakeServer();
     const { fetch } = client({ 'https://api.example:443': { accessToken: 't', tokenType: 'Bearer' } }, server);
     await fetch(`${API}/mcp`);
     expect(server.sent[0].headers.get('authorization')).toBe('Bearer t');
   });
 
-  it('sends a request to another origin unchanged (row 32)', async () => {
-    // Spec row 32.
+  it('row 32: sends a request to another origin unchanged', async () => {
     const server = fakeServer();
     const { fetch } = client({ [API]: headerKey() }, server);
     await fetch('https://other.example/x', { headers: { Authorization: 'Bearer app' } });
@@ -233,28 +245,20 @@ describe('AccessContext.httpClient sending', () => {
 
   // Each row: the tokens, the request path, and the X-API-Key value the server receives (null for none).
   const matching: [string, Record<string, TokenResponse>, string, string | null][] = [
-    // Spec row 33.
-    ['the longest path wins', { [`${API}/a`]: headerKey('ka'), [`${API}/a/b`]: headerKey('kab') }, '/a/b/c', 'kab'],
-    ['a shorter path matches', { [`${API}/a`]: headerKey('ka'), [`${API}/a/b`]: headerKey('kab') }, '/a/x', 'ka'],
-    ['a prefix is not a path match', { [`${API}/a`]: headerKey('ka'), [`${API}/a/b`]: headerKey('kab') }, '/ab', null],
-    // Spec row 33a.
-    ['a trailing slash matches the bare path', { [`${API}/mcp/`]: headerKey() }, '/mcp', 'k'],
-    ['a trailing slash matches below it', { [`${API}/mcp/`]: headerKey() }, '/mcp/x', 'k'],
-    ['a trailing slash is still a segment boundary', { [`${API}/mcp/`]: headerKey() }, '/mcpx', null],
-    // Spec row 33b.
-    ['an origin resource matches every path', { [API]: headerKey() }, '/x', 'k'],
-    ['an origin resource with a slash matches every path', { [`${API}/`]: headerKey() }, '/x', 'k'],
-    // Spec row 49.
-    ['..b is not a dot segment', { [`${API}/a`]: headerKey() }, '/a/..b/x', 'k'],
-    // Spec row 49a.
-    ['%2F stays in the path', { [`${API}/api/v4`]: headerKey() }, '/api/v4/projects/group%2Fproject', 'k'],
-    // Spec row 49b.
-    ['escapes compare with uppercase hex', { [`${API}/api/v4/projects/team%2Fapp`]: headerKey() }, '/api/v4/projects/team%2fapp/issues', 'k'],
-    ['an escape is not a segment boundary', { [`${API}/api/v4/projects/team%2Fapp`]: headerKey() }, '/api/v4/projects/team%2Fapp%2Fsub/issues', null],
-    // Spec row 49c.
-    ['%2F is not a segment boundary', { [`${API}/api/v4/groups/team`]: headerKey() }, '/api/v4/groups/team%2Fsub/projects', null],
-    // Spec row 49d.
-    ['an unreserved escape is decoded', { [`${API}/%7Euser`]: headerKey() }, '/~user/x', 'k'],
+    ['row 33: the longest path wins', { [`${API}/a`]: headerKey('ka'), [`${API}/a/b`]: headerKey('kab') }, '/a/b/c', 'kab'],
+    ['row 33: a shorter path matches', { [`${API}/a`]: headerKey('ka'), [`${API}/a/b`]: headerKey('kab') }, '/a/x', 'ka'],
+    ['row 33: a prefix is not a path match', { [`${API}/a`]: headerKey('ka'), [`${API}/a/b`]: headerKey('kab') }, '/ab', null],
+    ['row 33a: a trailing slash matches the bare path', { [`${API}/mcp/`]: headerKey() }, '/mcp', 'k'],
+    ['row 33a: a trailing slash matches below it', { [`${API}/mcp/`]: headerKey() }, '/mcp/x', 'k'],
+    ['row 33a: a trailing slash is still a segment boundary', { [`${API}/mcp/`]: headerKey() }, '/mcpx', null],
+    ['row 33b: an origin resource matches every path', { [API]: headerKey() }, '/x', 'k'],
+    ['row 33b: an origin resource with a slash matches every path', { [`${API}/`]: headerKey() }, '/x', 'k'],
+    ['row 49: ..b is not a dot segment', { [`${API}/a`]: headerKey() }, '/a/..b/x', 'k'],
+    ['row 49a: %2F stays in the path', { [`${API}/api/v4`]: headerKey() }, '/api/v4/projects/group%2Fproject', 'k'],
+    ['row 49b: escapes compare with uppercase hex', { [`${API}/api/v4/projects/team%2Fapp`]: headerKey() }, '/api/v4/projects/team%2fapp/issues', 'k'],
+    ['row 49b: an escape is not a segment boundary', { [`${API}/api/v4/projects/team%2Fapp`]: headerKey() }, '/api/v4/projects/team%2Fapp%2Fsub/issues', null],
+    ['row 49c: %2F is not a segment boundary', { [`${API}/api/v4/groups/team`]: headerKey() }, '/api/v4/groups/team%2Fsub/projects', null],
+    ['row 49d: an unreserved escape is decoded', { [`${API}/%7Euser`]: headerKey() }, '/~user/x', 'k'],
   ];
 
   it.each(matching)('%s', async (_name, tokens, path, expected) => {
@@ -265,8 +269,7 @@ describe('AccessContext.httpClient sending', () => {
     expect(new URL(server.sent[0].url).pathname).toBe(new URL(`${API}${path}`).pathname);
   });
 
-  it('refuses two resources with the same longest path (row 33c)', async () => {
-    // Spec row 33c.
+  it('row 33c: refuses two resources with the same longest path', async () => {
     const server = fakeServer();
     const { fetch } = client({ [`${API}/mcp`]: headerKey(), [`${API}/mcp/`]: headerKey() }, server);
     const error = await rejection(fetch(`${API}/mcp/x`));
@@ -274,8 +277,7 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent).toHaveLength(0);
   });
 
-  it('throws a recorded resource error (row 34)', async () => {
-    // Spec row 34.
+  it('row 34: throws a recorded resource error', async () => {
     const server = fakeServer();
     const ctx = new AccessContext();
     ctx.setResourceError(API, { message: 'denied' });
@@ -285,8 +287,7 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent).toHaveLength(0);
   });
 
-  it.each([`${API}/x`, 'https://other.example/x'])('throws a global error for %s (row 35)', async (url) => {
-    // Spec row 35.
+  it.each([`${API}/x`, 'https://other.example/x'])('row 35: throws a global error for %s', async (url) => {
     const server = fakeServer();
     const ctx = new AccessContext();
     ctx.setError({ message: 'zone down' });
@@ -296,8 +297,7 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent).toHaveLength(0);
   });
 
-  it('uses a token set after the client is made (row 36)', async () => {
-    // Spec row 36.
+  it('row 36: uses a token set after the client is made', async () => {
     const server = fakeServer();
     const { ctx, fetch } = client({ [API]: headerKey('old') }, server);
     ctx.setToken(API, headerKey('new'));
@@ -305,8 +305,8 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent[0].headers.get('x-api-key')).toBe('new');
   });
 
-  it('removes a placed query parameter from a send error (row 37)', async () => {
-    // Spec row 37. The fake fails the way node-fetch does, with the URL in the message.
+  it('row 37: removes a placed query parameter from a send error', async () => {
+    // The fake fails the way node-fetch does, with the URL in the message.
     const key = 'query-secret';
     const fetch = jest.fn(async (input: RequestInfo | URL) => {
       throw new TypeError(`request to ${String(input)} failed`, {
@@ -324,8 +324,7 @@ describe('AccessContext.httpClient sending', () => {
     }
   });
 
-  it('works when read off the context and called alone (row 52)', async () => {
-    // Spec row 52.
+  it('row 52: works when read off the context and called alone', async () => {
     const server = fakeServer();
     const original = globalThis.fetch;
     globalThis.fetch = server.fetch;
@@ -347,6 +346,30 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent[0].headers.get('x-api-key')).toBe('k');
   });
 
+  it('passes the caller init fields to every hop, except the ones the client sets', async () => {
+    const dispatcher = { proxy: 'http://proxy.example' };
+    const server = fakeServer((_url, n) => (n === 0 ? redirect('/next') : new Response('ok')));
+    const { fetch } = client({ [API]: queryKey() }, server);
+    await fetch(`${API}/a`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer app', 'X-Mine': '1' },
+      redirect: 'follow',
+      keepalive: true,
+      cache: 'no-store',
+      dispatcher,
+    } as RequestInit);
+
+    expect(server.mock).toHaveBeenCalledTimes(2);
+    for (const [, init] of server.mock.mock.calls) {
+      expect(init).toMatchObject({ keepalive: true, cache: 'no-store', redirect: 'manual', body: null });
+      expect((init as { dispatcher?: unknown }).dispatcher).toBe(dispatcher);
+    }
+    expect(server.sent.map((s) => [s.url, s.headers.get('authorization'), s.headers.get('x-mine')])).toStrictEqual([
+      [`${API}/a?api_key=k`, null, '1'],
+      [`${API}/next?api_key=k`, null, '1'],
+    ]);
+  });
+
   it('removes a placed query parameter from response.url', async () => {
     const server = fakeServer();
     const { fetch } = client({ [API]: queryKey('query-secret') }, server);
@@ -359,15 +382,13 @@ describe('AccessContext.httpClient paths', () => {
   const tokens = { [`${API}/a`]: headerKey('ka'), [`${API}/b`]: headerKey('kb') };
 
   it.each([
-    // Spec row 48.
     '/a/%2e%2e/b/x',
     '/a/../b/x',
     '/a/%2E/x',
     '/a/./x',
-    // Spec row 48a.
     '/a/%2e%2e%2fb/x',
     '/a/%2E%2E%2Fb/x',
-  ])('refuses %s with invalid_path (rows 48, 48a)', async (path) => {
+  ])('rows 48, 48a: refuses %s with invalid_path', async (path) => {
     const server = fakeServer();
     const { fetch } = client(tokens, server);
     const error = await rejection(fetch(`${API}${path}`));
@@ -375,8 +396,7 @@ describe('AccessContext.httpClient paths', () => {
     expect(server.sent).toHaveLength(0);
   });
 
-  it('refuses a redirect hop with a dot segment (row 50)', async () => {
-    // Spec row 50.
+  it('row 50: refuses a redirect hop with a dot segment', async () => {
     const server = fakeServer(() => redirect('/a/%2e%2e/b'));
     const { fetch } = client(tokens, server);
     const error = await rejection(fetch(`${API}/a`));
@@ -417,6 +437,8 @@ describe('AccessContext.httpClient paths', () => {
     ['/a/...', false],
     ['/a/.b/', false],
     ['/a/%2e%2e%2e', false],
+    ['/a/..%5cadmin', false],
+    ['/a/..;/admin', false],
     ['/', false],
   ])('hasDotSegment(%j) is %j', (input, expected) => {
     expect(hasDotSegment(input)).toBe(expected);
@@ -425,21 +447,20 @@ describe('AccessContext.httpClient paths', () => {
 
 describe('AccessContext.httpClient redirects', () => {
   it.each(['https://other.example/mcp', 'http://api.example/mcp', 'https://api.example:8443/mcp'])(
-    'refuses a redirect to %s by default (row 38)',
+    'row 38: refuses a redirect to %s by default',
     async (location) => {
-      // Spec row 38.
       const server = fakeServer(() => redirect(location));
       const { fetch } = client({ [API]: headerKey() }, server);
       const error = await rejection(fetch(`${API}/mcp`));
-      expect((error as CredentialPlacementError).reason).toBe('redirect_refused');
+      expect(error).toMatchObject({ reason: 'redirect_refused', tokenType: 'Keycard-API-Key' });
+      expect(error.message).toContain('token_type "Keycard-API-Key"');
       expect(error.message).toContain(new URL(location).host);
       expect(error.message).not.toContain(location);
       expect(server.sent).toHaveLength(1);
     },
   );
 
-  it('does not put a query credential in a redirect error (row 39)', async () => {
-    // Spec row 39.
+  it('row 39: does not put a query credential in a redirect error', async () => {
     const server = fakeServer(() => redirect('https://other.example/mcp?api_key=query-secret'));
     const { fetch } = client({ [API]: queryKey('query-secret') }, server);
     const error = await rejection(fetch(`${API}/mcp`));
@@ -447,8 +468,7 @@ describe('AccessContext.httpClient redirects', () => {
     expect(error.message).not.toContain('query-secret');
   });
 
-  it('follows a redirect to the same origin with the header once (row 40)', async () => {
-    // Spec row 40.
+  it('row 40: follows a redirect to the same origin with the header once', async () => {
     const server = fakeServer((_url, n) => (n === 0 ? redirect('https://api.example:443/mcp') : new Response('ok')));
     const { fetch } = client({ [API]: headerKey() }, server);
     const response = await fetch(`${API}/old`);
@@ -457,16 +477,14 @@ describe('AccessContext.httpClient redirects', () => {
     expect(response.redirected).toBe(true);
   });
 
-  it('places the query credential on the hop (row 41)', async () => {
-    // Spec row 41.
+  it('row 41: places the query credential on the hop', async () => {
     const server = fakeServer((_url, n) => (n === 0 ? redirect('/mcp') : new Response('ok')));
     const { fetch } = client({ [API]: queryKey() }, server);
     await fetch(`${API}/old`);
     expect(server.sent[1].url).toBe(`${API}/mcp?api_key=k`);
   });
 
-  it('calls allowRedirect with each hop (row 42)', async () => {
-    // Spec row 42.
+  it('row 42: calls allowRedirect with each hop', async () => {
     const server = fakeServer((url) =>
       url.pathname === '/a' ? redirect('/b') : redirect('https://other.example/c'),
     );
@@ -486,8 +504,7 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent).toHaveLength(2);
   });
 
-  it('refuses a hop allowRedirect refuses (row 43)', async () => {
-    // Spec row 43.
+  it('row 43: refuses a hop allowRedirect refuses', async () => {
     const server = fakeServer(() => redirect('/other'));
     const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect: () => false });
     const error = await rejection(fetch(`${API}/x`));
@@ -495,8 +512,7 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent).toHaveLength(1);
   });
 
-  it('removes every placed field on a hop to another origin (row 44)', async () => {
-    // Spec row 44.
+  it('row 44: removes every placed field on a hop to another origin', async () => {
     const server = fakeServer((_url, n) => (n === 0 ? redirect('https://other.example/mcp?pw=x') : new Response('ok')));
     const token: TokenResponse = {
       accessToken: 'secret',
@@ -511,8 +527,7 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent[1].headers.has('x-user')).toBe(false);
   });
 
-  it('does not send one resource credential to another resource (row 45)', async () => {
-    // Spec row 45.
+  it('row 45: does not send one resource credential to another resource', async () => {
     const server = fakeServer((_url, n) => (n === 0 ? redirect('/b/2') : new Response('ok')));
     const { fetch } = client({ [`${API}/a`]: headerKey('ka'), [`${API}/b`]: headerKey('kb') }, server);
     await fetch(`${API}/a/1`);
@@ -520,8 +535,8 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent[1].headers.has('x-api-key')).toBe(false);
   });
 
-  it('leaves a request without a credential to the base fetch (row 46)', async () => {
-    // Spec row 46. The base fetch follows the redirect itself; the SDK adds nothing.
+  it('row 46: leaves a request without a credential to the base fetch', async () => {
+    // The client passes the request to the base fetch unchanged.
     const server = fakeServer();
     const { fetch } = client({ [API]: headerKey() }, server);
     await fetch('https://other.example/x');
@@ -529,8 +544,7 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent[0].headers.has('x-api-key')).toBe(false);
   });
 
-  it('does not restore the credential after a hop without it (row 46a)', async () => {
-    // Spec row 46a.
+  it('row 46a: does not restore the credential after a hop without it', async () => {
     const server = fakeServer((url) =>
       url.pathname === '/a/1' ? redirect('/public') : url.pathname === '/public' ? redirect('/a/admin') : new Response('ok'),
     );
@@ -543,8 +557,7 @@ describe('AccessContext.httpClient redirects', () => {
     ]);
   });
 
-  it('does not restore the credential after a hop to another origin (row 46b)', async () => {
-    // Spec row 46b.
+  it('row 46b: does not restore the credential after a hop to another origin', async () => {
     const server = fakeServer((url) =>
       url.host === 'api.example' && url.pathname === '/a/1'
         ? redirect('https://other.example/x')
@@ -561,8 +574,7 @@ describe('AccessContext.httpClient redirects', () => {
     ]);
   });
 
-  it('removes the placed query parameter from the Location (row 47)', async () => {
-    // Spec row 47.
+  it('row 47: removes the placed query parameter from the Location', async () => {
     const location = 'https://other.example/mcp?api_key=query-secret&x=1';
     const allowAll = fakeServer((_url, n) => (n === 0 ? redirect(location) : new Response('ok')));
     await client({ [API]: queryKey('query-secret') }, allowAll, { allowRedirect: () => true }).fetch(`${API}/mcp`);
@@ -574,13 +586,32 @@ describe('AccessContext.httpClient redirects', () => {
     expect(error.message).not.toContain('query-secret');
   });
 
-  it('stops at the 11th redirect (row 51)', async () => {
-    // Spec row 51.
+  it('row 51: stops at the 11th redirect', async () => {
     const server = fakeServer(() => redirect('/a'));
     const { fetch } = client({ [API]: headerKey() }, server);
     const error = await rejection(fetch(`${API}/a`));
-    expect((error as CredentialPlacementError).reason).toBe('too_many_redirects');
+    expect(error).toMatchObject({ reason: 'too_many_redirects', tokenType: 'Keycard-API-Key' });
+    expect(error.message).toContain('token_type "Keycard-API-Key"');
     expect(server.sent).toHaveLength(11);
+  });
+
+  // Each row: the token for /a, and the first hop's URL, Authorization, X-API-Key and Cookie.
+  const leaving: [string, TokenResponse, Summary][] = [
+    ['a header', headerKey(), { url: `${API}/a/1`, authorization: null, apiKey: 'k', cookie: 'session=1' }],
+    ['Bearer', { accessToken: 'k', tokenType: 'Bearer' }, { url: `${API}/a/1`, authorization: 'Bearer k', apiKey: null, cookie: 'session=1' }],
+    ['a scheme', apiKey({ in: 'scheme', name: 'Token' }), { url: `${API}/a/1`, authorization: 'Token k', apiKey: null, cookie: 'session=1' }],
+    ['a cookie', apiKey({ in: 'cookie', name: 'X-API-KEY' }), { url: `${API}/a/1`, authorization: null, apiKey: null, cookie: 'session=1; X-API-KEY=k' }],
+    ['a query parameter', queryKey(), { url: `${API}/a/1?api_key=k`, authorization: null, apiKey: null, cookie: 'session=1' }],
+  ];
+
+  it.each(leaving)('removes %s and the caller Authorization on a same-origin hop that leaves the resource', async (_name, token, first) => {
+    const server = fakeServer((url) => (url.pathname === '/a/1' ? redirect('/public') : new Response('ok')));
+    const { fetch } = client({ [`${API}/a`]: token }, server);
+    await fetch(`${API}/a/1`, { headers: { Authorization: 'Bearer app', Cookie: 'session=1' } });
+    expect(server.sent.map(summary)).toStrictEqual([
+      first,
+      { url: `${API}/public`, authorization: null, apiKey: null, cookie: 'session=1' },
+    ]);
   });
 
   it('returns a redirect with the placed query parameter removed when redirect is manual', async () => {

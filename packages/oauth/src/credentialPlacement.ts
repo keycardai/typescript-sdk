@@ -154,7 +154,7 @@ export function placementTokenType(tokenType: string | undefined): string {
  * @throws {CredentialPlacementError}
  */
 export function requireBearerToken(token: TokenResponse): void {
-  const tokenType = placementTokenType(token?.tokenType);
+  const tokenType = tokenTypeOf(token);
   if (tokenType !== PlacementTokenType.BEARER) {
     throw new CredentialPlacementError(
       "unsupported_token_type",
@@ -162,6 +162,20 @@ export function requireBearerToken(token: TokenResponse): void {
       tokenType,
     );
   }
+}
+
+/**
+ * Returns `token.tokenType` as {@link placementTokenType} spells it.
+ *
+ * @throws {CredentialPlacementError} `unsupported_token_type` when `tokenType` is present and not a string.
+ */
+function tokenTypeOf(token: TokenResponse | undefined): string {
+  const tokenType: unknown = token?.tokenType;
+  if (tokenType === undefined || tokenType === null) return PlacementTokenType.BEARER;
+  if (typeof tokenType !== "string") {
+    throw new CredentialPlacementError("unsupported_token_type", "token_type is not a string");
+  }
+  return placementTokenType(tokenType);
 }
 
 type In = "header" | "query" | "cookie";
@@ -183,7 +197,7 @@ class Placer {
   constructor(token: TokenResponse, allowHeader: (name: string) => boolean) {
     this.#token = token;
     this.#allowHeader = allowHeader;
-    this.tokenType = placementTokenType(typeof token.tokenType === "string" ? token.tokenType : undefined);
+    this.tokenType = tokenTypeOf(token);
   }
 
   refuse(reason: CredentialPlacementReason, message: string): CredentialPlacementError {
@@ -386,6 +400,6 @@ function isToken(s: string): boolean {
  * Lowercases ASCII letters only. `toLowerCase` folds U+212A KELVIN SIGN to
  * `k`, so two different names would compare equal.
  */
-export function asciiLower(s: string): string {
+function asciiLower(s: string): string {
   return s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 }

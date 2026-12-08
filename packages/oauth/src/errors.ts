@@ -315,7 +315,7 @@ export type CredentialPlacementReason =
  */
 export class CredentialPlacementError extends Error {
   readonly retryable = false;
-  /** Empty for a path, resource-matching or redirect error. */
+  /** Empty for `invalid_path`, `ambiguous_resource`, and a `tokenType` that is not a string. */
   readonly tokenType: string;
 
   constructor(

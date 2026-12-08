@@ -4,6 +4,7 @@
 import {
   defaultAllowHeader,
   defaultAllowRedirect,
+  placementTokenType,
   tokenPresentation,
   type TokenPresentation,
   type TokenPresentationOptions,
@@ -15,10 +16,9 @@ import type { AccessContext } from "./accessContext.js";
 export interface AccessContextFetchOptions extends TokenPresentationOptions {
   /**
    * Decides whether the client may follow a redirect from `fromUrl`, the URL
-   * that answered with the redirect, to `toUrl`. The client calls it before
-   * it sends each hop of a request that has the credential. `fromUrl` is the
-   * URL as the caller sent it. Neither URL has a placed query parameter.
-   * Default: {@link defaultAllowRedirect}.
+   * that answered with the redirect, to `toUrl`. Neither URL has a placed
+   * query parameter. The client calls it before each hop of a request that
+   * has the credential. Default: {@link defaultAllowRedirect}.
    */
   allowRedirect?: (fromUrl: URL, toUrl: URL) => boolean;
   /**
@@ -64,17 +64,22 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
     const signal = request.signal;
     let method = request.method;
     let headers = new Headers(request.headers);
+    // The credential replaces the caller's Authorization header. Hops that lose the credential do not get it back.
+    headers.delete("authorization");
     // Read once so a 307 or 308 redirect can send it again.
     let body: ArrayBuffer | null = request.body ? await request.arrayBuffer() : null;
     let current = url;
     let withCredential = true;
     let placed: TokenPresentation | undefined;
+    let tokenType = "";
 
     for (let redirects = 0; ; redirects++) {
       let sent: { url: URL; headers: Headers };
       if (withCredential) {
-        checkOrigin(resource);
-        placed = tokenPresentation(ctx.access(resource), presentationOptions);
+        const token = ctx.access(resource);
+        tokenType = typeof token.tokenType === "string" ? placementTokenType(token.tokenType) : "";
+        checkOrigin(resource, tokenType);
+        placed = tokenPresentation(token, presentationOptions);
         sent = applyPresentation(placed, current, headers);
       } else {
         sent = removePresentation(placed!, current, headers);
@@ -82,7 +87,8 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
 
       let response: Response;
       try {
-        response = await send(sent.url.href, { method, headers: sent.headers, body, redirect: "manual", signal });
+        // The client sets method, headers, body, redirect and signal. The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
+        response = await send(sent.url.href, { ...init, method, headers: sent.headers, body, redirect: "manual", signal });
       } catch (error) {
         throw scrubError(error, sent.url, withoutQuery(placed!, sent.url));
       }
@@ -100,13 +106,13 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
         throw new TypeError("fetch failed: redirect mode is error");
       }
       if (redirects === MAX_REDIRECTS) {
-        throw new CredentialPlacementError("too_many_redirects", `more than ${MAX_REDIRECTS} redirects`);
+        throw new CredentialPlacementError("too_many_redirects", `more than ${MAX_REDIRECTS} redirects`, tokenType);
       }
 
       const next = new URL(scrubbedLocation, current);
       checkPath(scrubbedLocation, next);
       if (withCredential && !allowRedirect(new URL(current), new URL(next))) {
-        throw new CredentialPlacementError("redirect_refused", `redirect to host "${next.host}" refused`);
+        throw new CredentialPlacementError("redirect_refused", `redirect to host "${next.host}" refused`, tokenType);
       }
 
       // The Fetch standard's method and header changes for a redirect.
@@ -226,10 +232,10 @@ function matchResource(ctx: AccessContext, url: URL): string | undefined {
   return best;
 }
 
-function checkOrigin(resource: string): void {
+function checkOrigin(resource: string, tokenType: string): void {
   const url = new URL(resource);
   if (url.protocol === "http:" && !isLoopbackHostname(url.hostname)) {
-    throw new CredentialPlacementError("invalid_origin", `resource ${url.origin} is http and not loopback`);
+    throw new CredentialPlacementError("invalid_origin", `resource ${url.origin} is http and not loopback`, tokenType);
   }
 }
 

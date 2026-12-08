@@ -91,13 +91,20 @@ describe('TokenExchangeClient', () => {
       { tokenType: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD }],
     ['30', { token_type: 'Basic', user_id: 'svc' }, { tokenType: 'Basic', userId: 'svc' }],
     ['31', { token_type: 'MAC' }, { tokenType: 'MAC' }],
-    ['31', { token_type: null }, { tokenType: 'Bearer' }],
   ])('row %s: keeps token_type, user_id, username and method as received', async (_row, members, expected) => {
     fetchMock.mockImplementation(async (input: FetchInput) =>
       input === TOKEN_ENDPOINT ? Response.json({ access_token: 'k', ...members }) : mockMetadataResponse(),
     );
     const token = await new TokenExchangeClient(ISSUER).exchangeToken({ subjectToken: 'subject' });
     expect({ ...token }).toStrictEqual({ accessToken: 'k', ...expected });
+  });
+
+  it('reads a null token_type as Bearer', async () => {
+    fetchMock.mockImplementation(async (input: FetchInput) =>
+      input === TOKEN_ENDPOINT ? Response.json({ access_token: 'k', token_type: null }) : mockMetadataResponse(),
+    );
+    const token = await new TokenExchangeClient(ISSUER).exchangeToken({ subjectToken: 'subject' });
+    expect({ ...token }).toStrictEqual({ accessToken: 'k', tokenType: 'Bearer' });
   });
 
   it.each([7, true, {}, ['Bearer']])('rejects a token_type of %j that is not a string', async (tokenType) => {
