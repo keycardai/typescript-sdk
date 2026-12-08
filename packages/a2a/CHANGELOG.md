@@ -1,3 +1,7 @@
+## 0.7.2-keycardai-a2a (2026-12-08)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.45.0`.
+
 ## 0.7.1-keycardai-a2a (2026-12-03)
 
 - Released for the dependency bump: `@keycardai/oauth` to `^0.44.1`.
