@@ -1,6 +1,16 @@
 import { OAuthKeyring } from "../keyring.js";
-import { InvalidTokenError } from "../errors.js";
+import { ConfigurationError, InvalidTokenError } from "../errors.js";
 import base64url from "../base64url.js";
+import {
+  DEFAULT_JWT_ALGORITHMS,
+  EC_IMPORT_PARAMS,
+  RSA_IMPORT_PARAMS,
+  SUPPORTED_JWT_ALGORITHMS,
+  isJwtAlgorithm,
+  keyMatchesAlgorithm,
+  mlDsaUnsupported,
+  supportsMlDsa,
+} from "./algorithms.js";
 import type { JWTClaims } from "./signer.js";
 
 export interface JWTVerifierOptions {
@@ -21,19 +31,11 @@ export interface JWTVerifierOptions {
   /**
    * Allowed JWT algorithms. Defaults to `["RS256"]`. The `alg` header of a
    * presented token must be a member. `"none"` is always rejected. Values
-   * must be in the set the verifier actually implements (currently only
-   * `"RS256"`).
+   * must be RS256, ES256, ML-DSA-44, ML-DSA-65, or ML-DSA-87. Verifying an
+   * allowed ML-DSA token requires native WebCrypto ML-DSA support.
    */
   algorithms?: readonly string[];
 }
-
-// The single `crypto.subtle.verify` call in `verify()` is hardcoded to
-// RSASSA-PKCS1-v1_5 + SHA-256, so the `algorithms` option is only meaningful
-// as an allowlist that's a subset of what we actually implement. Used both
-// as the default when the option is omitted and to validate user-supplied
-// values at construction time.
-const SUPPORTED_ALGORITHMS = ["RS256"] as const;
-const SUPPORTED_ALGORITHM_SET = new Set<string>(SUPPORTED_ALGORITHMS);
 
 export class JWTVerifier {
   #keyring: OAuthKeyring;
@@ -45,7 +47,7 @@ export class JWTVerifier {
     const rawIssuers =
       typeof options?.issuers === "string" ? [options.issuers] : options?.issuers ?? [];
     if (rawIssuers.length === 0) {
-      throw new Error("JWTVerifier requires at least one trusted issuer");
+      throw new ConfigurationError("JWTVerifier requires at least one trusted issuer");
     }
 
     const rawAudiences =
@@ -53,12 +55,12 @@ export class JWTVerifier {
         ? [options.audiences]
         : options.audiences ?? [];
 
-    const rawAlgorithms = options.algorithms ?? SUPPORTED_ALGORITHMS;
+    const rawAlgorithms = options.algorithms ?? DEFAULT_JWT_ALGORITHMS;
     for (const alg of rawAlgorithms) {
-      if (!SUPPORTED_ALGORITHM_SET.has(alg)) {
-        throw new Error(
+      if (!isJwtAlgorithm(alg)) {
+        throw new ConfigurationError(
           `JWTVerifier does not implement signature verification for "${alg}". ` +
-            `Supported: ${SUPPORTED_ALGORITHMS.join(", ")}.`,
+            `Supported: ${SUPPORTED_JWT_ALGORITHMS.join(", ")}.`,
         );
       }
     }
@@ -90,8 +92,9 @@ export class JWTVerifier {
 
     // Algorithm allowlist. Reject "none" and anything outside the allowlist
     // before any other work.
-    if (!jsonHeader.alg || jsonHeader.alg === "none" || !this.#algorithms.has(jsonHeader.alg)) {
-      throw new InvalidTokenError(`Unsupported JWT algorithm: ${jsonHeader.alg ?? "none"}`);
+    const alg = jsonHeader.alg;
+    if (!isJwtAlgorithm(alg) || !this.#algorithms.has(alg)) {
+      throw new InvalidTokenError(`Unsupported JWT algorithm: ${alg ?? "none"}`);
     }
 
     // Issuer allowlist. Rejected BEFORE any keyring call — guarantees a token
@@ -156,17 +159,30 @@ export class JWTVerifier {
     if (!jsonHeader.kid) {
       throw new InvalidTokenError("JWT missing key id (kid) header");
     }
-    const key = await this.#keyring.key(jsonPayload.iss, jsonHeader.kid);
+    const mlDsa = alg !== "RS256" && alg !== "ES256";
+    if (mlDsa && !(await supportsMlDsa(alg))) throw mlDsaUnsupported(alg);
+    const key = await this.#keyring.key(jsonPayload.iss, jsonHeader.kid, alg);
+    if (!keyMatchesAlgorithm(key, alg)) {
+      throw new InvalidTokenError("JWT algorithm does not match the verification key");
+    }
 
-    const verified = await crypto.subtle.verify(
-      {
-        name: "RSASSA-PKCS1-v1_5",
-        hash: { name: "SHA-256" },
-      },
-      key,
-      base64url.decode(signature),
-      new TextEncoder().encode(`${header}.${payload}`),
-    );
+    const params = alg === "RS256" ? RSA_IMPORT_PARAMS.name
+      : alg === "ES256" ? { name: EC_IMPORT_PARAMS.name, hash: "SHA-256" }
+      : { name: alg, context: new Uint8Array(0) };
+    let verified: boolean;
+    try {
+      verified = await crypto.subtle.verify(
+        params,
+        key,
+        base64url.decode(signature),
+        new TextEncoder().encode(`${header}.${payload}`),
+      );
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      if (mlDsa && error.name === "NotSupportedError") throw mlDsaUnsupported(alg);
+      if (error.name !== "OperationError" && error.name !== "InvalidAccessError") throw error;
+      throw new InvalidTokenError("Invalid signature");
+    }
     if (!verified) {
       throw new InvalidTokenError("Invalid signature");
     }

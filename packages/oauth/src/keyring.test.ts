@@ -67,12 +67,12 @@ afterAll(() => {
 describe('JWKSOAuthKeyring', () => {
 
   describe('caching', () => {
-    it('caches JWKS between consecutive calls', async () => {
+    it('row 2: caches keys between consecutive lookups for the same issuer, kid and alg', async () => {
       setupMocks();
       const keyring = new JWKSOAuthKeyring();
 
-      const key1 = await keyring.key(TEST_ISSUER, TEST_KID);
-      const key2 = await keyring.key(TEST_ISSUER, TEST_KID);
+      const key1 = await keyring.key(TEST_ISSUER, TEST_KID, 'RS256');
+      const key2 = await keyring.key(TEST_ISSUER, TEST_KID, 'RS256');
 
       expect(key1).toBe(key2);
       // Discovery: 1 call. JWKS fetch: 1 call. Total: 2 (not 4).
@@ -164,14 +164,14 @@ describe('JWKSOAuthKeyring', () => {
   });
 
   describe('concurrency', () => {
-    it('deduplicates concurrent requests for the same key', async () => {
+    it('row 9: deduplicates concurrent requests for the same issuer, kid and alg', async () => {
       setupMocks();
       const keyring = new JWKSOAuthKeyring();
 
       const [key1, key2, key3] = await Promise.all([
-        keyring.key(TEST_ISSUER, TEST_KID),
-        keyring.key(TEST_ISSUER, TEST_KID),
-        keyring.key(TEST_ISSUER, TEST_KID),
+        keyring.key(TEST_ISSUER, TEST_KID, 'RS256'),
+        keyring.key(TEST_ISSUER, TEST_KID, 'RS256'),
+        keyring.key(TEST_ISSUER, TEST_KID, 'RS256'),
       ]);
 
       expect(key1).toBe(key2);
@@ -521,7 +521,6 @@ describe('JWKSOAuthKeyring', () => {
   });
 
   describe('key sets with entries the keyring cannot use (jwks-caching rows 21 to 23a)', () => {
-    // An ML-DSA-44 public key (RFC 9964 AKP); the keyring never decodes `pub`.
     const AKP_KID = 'pq-key-1';
     const AKP_PUBLIC_JWK = { kty: 'AKP', alg: 'ML-DSA-44', kid: AKP_KID, use: 'sig', pub: 'A'.repeat(1750) };
 
@@ -537,7 +536,7 @@ describe('JWKSOAuthKeyring', () => {
       mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
       const keyring = new JWKSOAuthKeyring();
 
-      const key = await keyring.key(TEST_ISSUER, TEST_KID);
+      const key = await keyring.key(TEST_ISSUER, TEST_KID, 'RS256');
       expect(key.algorithm.name).toBe('RSASSA-PKCS1-v1_5');
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
@@ -545,9 +544,10 @@ describe('JWKSOAuthKeyring', () => {
     it('row 22: a kid that names the AKP key is key-not-found, not a fetch error', async () => {
       setupMocks();
       mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
-      const keyring = new JWKSOAuthKeyring();
+      const keyring = new JWKSOAuthKeyring({ jwksRefetchCooldownMs: 0 });
 
-      const lookup = keyring.key(TEST_ISSUER, AKP_KID);
+      await expect(keyring.key(TEST_ISSUER, TEST_KID, 'RS256')).resolves.toBeDefined();
+      const lookup = keyring.key(TEST_ISSUER, AKP_KID, 'RS256');
       await expect(lookup).rejects.toBeInstanceOf(JWKSKeyNotFoundError);
       await expect(lookup).rejects.not.toBeInstanceOf(JWKSFetchError);
       // The set stays cached: the RSA kid resolves with no further fetch.
@@ -559,7 +559,7 @@ describe('JWKSOAuthKeyring', () => {
       jest.useFakeTimers();
       try {
         setupMocks();
-        mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
+        mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, { ...AKP_PUBLIC_JWK, pub: '*' }]));
         const keyTtlMs = 1000;
         const keyring = new JWKSOAuthKeyring({ keyTtlMs });
 
@@ -576,7 +576,7 @@ describe('JWKSOAuthKeyring', () => {
       }
     });
 
-    it('row 23: unregistered, OKP, EC and malformed entries are skipped', async () => {
+    it('row 23: unregistered, OKP and malformed entries are skipped', async () => {
       setupMocks();
       const entries = [
         { kty: 'XYZ', kid: 'xyz' },
@@ -602,14 +602,14 @@ describe('JWKSOAuthKeyring', () => {
     it('row 23a: returns the RSA key when a preceding AKP entry shares its kid', async () => {
       setupMocks();
       const kid = 'k1';
-      const rsa = { ...RSA_PUBLIC_JWK, kid, alg: 'RS256' };
+      const rsa = { ...RSA_PUBLIC_JWK, kid };
       mockFetch.mockResolvedValue(jwksResponse([{ ...AKP_PUBLIC_JWK, kid }, rsa]));
       const keyring = new JWKSOAuthKeyring();
 
-      const key = await keyring.key(TEST_ISSUER, kid);
+      const key = await keyring.key(TEST_ISSUER, kid, 'RS256');
       await expect(crypto.subtle.exportKey('jwk', key)).resolves.toMatchObject({
         kty: rsa.kty,
-        alg: rsa.alg,
+        alg: 'RS256',
         n: rsa.n,
         e: rsa.e,
       });
