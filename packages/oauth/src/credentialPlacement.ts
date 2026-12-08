@@ -225,10 +225,8 @@ class Placer {
 
   basic(): void {
     const userId = this.#secret("userId", "user_id");
-    if (userId === "") throw this.refuse("invalid_credential", "user_id is missing");
     if (userId.includes(":")) throw this.refuse("invalid_credential", "user_id has a colon (RFC 7617 section 2)");
     const accessToken = this.#secret("accessToken", "access_token");
-    if (accessToken === "") throw this.refuse("invalid_credential", "access_token is empty");
     // RFC 7617 section 2: standard base64 with padding over the UTF-8 bytes.
     const bytes = new TextEncoder().encode(`${userId}:${accessToken}`);
     const encoded = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
@@ -243,38 +241,43 @@ class Placer {
       throw this.refuse("invalid_method", `method.scheme_parameter is set and method.in is "${entry.in}", not scheme`);
     }
 
-    const key = this.#secret("accessToken", "access_token");
     switch (entry.in) {
-      case "header":
+      case "header": {
         this.#headerName("method", entry.name);
+        const key = this.#secret("accessToken", "access_token");
         this.#headerValue("access_token", key);
         this.#fields.header.push([entry.name, key]);
         return;
-      case "query":
+      }
+      case "query": {
         if (entry.name === "") throw this.refuse("invalid_method", "method.name is empty");
-        if (key === "") throw this.refuse("invalid_credential", "access_token is empty");
-        this.#fields.query.push([entry.name, key]);
+        this.#fields.query.push([entry.name, this.#secret("accessToken", "access_token")]);
         return;
-      case "cookie":
+      }
+      case "cookie": {
         if (!isToken(entry.name)) {
           throw this.refuse("invalid_method", `cookie name "${entry.name}" in method.name is not an RFC 9110 token`);
         }
+        const key = this.#secret("accessToken", "access_token");
         this.#cookieValue("access_token", key);
         this.#fields.cookie.push([entry.name, key]);
         return;
-      case "scheme":
+      }
+      case "scheme": {
         if (!isToken(entry.name)) {
           throw this.refuse("invalid_method", `scheme name "${entry.name}" in method.name is not an RFC 9110 token`);
         }
         if (schemeParameter !== undefined && !isToken(schemeParameter)) {
           throw this.refuse("invalid_method", `method.scheme_parameter "${schemeParameter}" is not an RFC 9110 token`);
         }
+        const key = this.#secret("accessToken", "access_token");
         this.#headerValue("access_token", key);
         this.#fields.header.push([
           "Authorization",
           schemeParameter === undefined ? `${entry.name} ${key}` : `${entry.name} ${schemeParameter}=${key}`,
         ]);
         return;
+      }
       default:
         throw this.refuse("invalid_method", `method.in "${entry.in}" is not header, query, cookie or scheme`);
     }
@@ -292,18 +295,19 @@ class Placer {
     }
 
     const username = this.#secret("username", "username");
-    if (username === "") throw this.refuse("invalid_credential", "username is missing");
-    this.#entryValue("username", user, username);
+    if (user.in === "header") this.#headerValue("username", username);
     const password = this.#secret("accessToken", "access_token");
-    this.#entryValue("access_token", pass, password);
+    if (pass.in === "header") this.#headerValue("access_token", password);
     this.#fields[user.in as In].push([user.name, username]);
     this.#fields[pass.in as In].push([pass.name, password]);
   }
 
-  /** Reads a secret member of the token response. Absent is empty; any other non-string is refused. */
+  /** Returns a secret member of the token response. Refuses one that is absent, empty or not a string. */
   #secret(field: "accessToken" | "userId" | "username", member: string): string {
     const value = this.#token[field];
-    if (value === undefined || value === null) return "";
+    if (value === undefined || value === null || value === "") {
+      throw this.refuse("invalid_credential", `${member} is missing or empty`);
+    }
     if (typeof value !== "string") throw this.refuse("invalid_credential", `${member} is not a string`);
     return value;
   }
@@ -321,11 +325,6 @@ class Placer {
       default:
         throw this.refuse("invalid_method", `${path}.in "${entry.in}" is not header or query`);
     }
-  }
-
-  #entryValue(secret: string, entry: Entry, value: string): void {
-    if (value === "") throw this.refuse("invalid_credential", `${secret} is empty`);
-    if (entry.in === "header") this.#headerValue(secret, value);
   }
 
   /** Returns `raw` as a plain JSON object whose members are all in `allowed`. */
@@ -364,12 +363,11 @@ class Placer {
   }
 
   /**
-   * Refuses an empty value, a value with a character other than visible
-   * ASCII, space or horizontal tab, and a value that starts or ends with a
-   * space or tab. Receivers strip that whitespace (RFC 9110 section 5.5).
+   * Refuses a value with a character other than visible ASCII, space or
+   * horizontal tab, and a value that starts or ends with a space or tab.
+   * Receivers strip that whitespace (RFC 9110 section 5.5).
    */
   #headerValue(secret: string, value: string): void {
-    if (value === "") throw this.refuse("invalid_credential", `${secret} is empty`);
     if (/^[ \t]|[ \t]$/.test(value)) {
       throw this.refuse("invalid_credential", `${secret} starts or ends with a space or tab`);
     }
@@ -378,9 +376,8 @@ class Placer {
     }
   }
 
-  /** Refuses an empty value, or one with a character that is not a cookie-octet (RFC 6265 section 4.1.1). */
+  /** Refuses a value with a character that is not a cookie-octet (RFC 6265 section 4.1.1). */
   #cookieValue(secret: string, value: string): void {
-    if (value === "") throw this.refuse("invalid_credential", `${secret} is empty`);
     if (/[^\x21-\x7e]|[",;\\]/.test(value)) {
       throw this.refuse("invalid_credential", `${secret} has a character that cannot go in a cookie`);
     }

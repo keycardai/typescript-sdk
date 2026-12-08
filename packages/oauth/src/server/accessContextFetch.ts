@@ -125,7 +125,6 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       }
       if (urlOrigin(current.href) !== urlOrigin(next.href)) {
         headers = new Headers(headers);
-        headers.delete("authorization");
         headers.delete("proxy-authorization");
         headers.delete("cookie");
       }
@@ -248,15 +247,13 @@ function checkOrigin(resource: string, tokenType: string): void {
 }
 
 /**
- * Returns the URL and headers to send with `p` applied: every
- * `Authorization` header is removed; a header field replaces every header of
- * that name; a query field replaces every parameter of that form-decoded name
- * and goes at the end; a cookie field replaces every cookie of that name and
- * goes at the end of one `Cookie` header.
+ * Returns the URL and headers to send with `p` applied: a header field
+ * replaces every header of that name; a query field replaces every parameter
+ * of that form-decoded name and goes at the end; a cookie field replaces every
+ * cookie of that name and goes at the end of one `Cookie` header.
  */
 function applyPresentation(p: TokenPresentation, url: URL, headers: Headers): { url: URL; headers: Headers } {
   const h = new Headers(headers);
-  h.delete("authorization");
   for (const [name, value] of Object.entries(p.headers)) h.set(name, value);
 
   const u = new URL(url);
@@ -288,11 +285,7 @@ function removePresentation(p: TokenPresentation, url: URL, headers: Headers): {
 
 /** Returns `url` without the query parameters named in `p`. */
 function withoutQuery(p: TokenPresentation, url: URL): URL {
-  const u = new URL(url);
-  let query = u.search.slice(1);
-  for (const name of Object.keys(p.query)) query = dropQueryParam(query, name);
-  u.search = query;
-  return u;
+  return new URL(withoutQueryRef(p, url.href));
 }
 
 /** Removes the query parameters named in `p` from a URL reference. The rest keeps its bytes. */
