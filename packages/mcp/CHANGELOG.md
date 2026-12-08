@@ -1,3 +1,7 @@
+## 2.3.1-keycardai-mcp (2026-12-08)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.45.0`.
+
 ## 2.3.0-keycardai-mcp (2026-12-03)
 - feat(mcp): add opt-in token introspection to requireBearerAuth (#507)
 
