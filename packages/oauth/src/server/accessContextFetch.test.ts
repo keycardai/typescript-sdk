@@ -404,6 +404,34 @@ describe('AccessContext.httpClient paths', () => {
     expect(server.sent).toHaveLength(1);
   });
 
+  // The WHATWG URL parser drops leading and trailing C0 controls and spaces,
+  // removes tab, CR and LF, and reads \ as / in an http(s) URL. Each input
+  // resolves to /b/x.
+  it.each([
+    `${API}/a\\..\\b/x`,
+    `${API}/a/.\t./b/x`,
+    `${API}/a/.\n./b/x`,
+    `${API}/a/.\r./b/x`,
+    ` ${API}/a/../b/x`,
+    `\u0001${API}/a/../b/x`,
+    `https:\\\\api.example\\a\\..\\b\\x`,
+    `https:api.example/a/../b/x`,
+  ])('refuses %j with invalid_path', async (url) => {
+    const server = fakeServer();
+    const { fetch } = client(tokens, server);
+    const error = await rejection(fetch(url));
+    expect((error as CredentialPlacementError).reason).toBe('invalid_path');
+    expect(server.sent).toHaveLength(0);
+  });
+
+  it.each(['\\a\\..\\b', '/a/.\t./b'])('refuses a redirect hop to %j with invalid_path', async (location) => {
+    const server = fakeServer(() => redirect(location));
+    const { fetch } = client(tokens, server);
+    const error = await rejection(fetch(`${API}/a`));
+    expect((error as CredentialPlacementError).reason).toBe('invalid_path');
+    expect(server.sent).toHaveLength(1);
+  });
+
   // RFC 3986 section 6.2.2: case normalization of escapes (6.2.2.1) and
   // decoding of unreserved characters (6.2.2.2).
   it.each([

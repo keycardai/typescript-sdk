@@ -160,9 +160,13 @@ function checkPath(raw: string | undefined, url: URL): void {
  * The path of a URL or a reference that starts with a scheme or `/`.
  * `undefined` for a relative-path reference, where dot segments say how to
  * resolve it.
+ *
+ * Reads `ref` the way the WHATWG URL parser reads an http(s) URL. Leading and
+ * trailing C0 controls and spaces are dropped, tab, CR and LF are removed,
+ * and `\` is a path separator.
  */
 function referencePath(ref: string): string | undefined {
-  let rest = ref;
+  let rest = ref.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, "").replace(/\\/g, "/");
   const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(rest);
   if (scheme) rest = rest.slice(scheme[0].length);
   if (rest.startsWith("//")) {
