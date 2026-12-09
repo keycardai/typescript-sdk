@@ -324,15 +324,17 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent).toHaveLength(0);
   });
 
-  it('throws a send error unchanged when no query parameter is placed', async () => {
-    const failure = new TypeError(`request to ${API}/x failed`);
-    const send = jest.fn(async () => {
+  it('throws a send error unchanged on a hop without the credential', async () => {
+    const failure = new TypeError('connect ECONNREFUSED');
+    const send = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith(API)) return redirect('https://other.example/x');
       throw failure;
     });
-    const ctx = new AccessContext({ [API]: headerKey() });
-    const error = await rejection(ctx.httpClient({ fetch: send as unknown as typeof fetch })(`${API}/x`));
+    const ctx = new AccessContext({ [API]: queryKey('query-secret') });
+    const fetch = ctx.httpClient({ fetch: send as unknown as typeof globalThis.fetch, allowRedirect: () => true });
+    const error = await rejection(fetch(`${API}/mcp`));
     expect(error).toBe(failure);
-    expect(error.message).toBe(`request to ${API}/x failed`);
+    expect(send.mock.calls.map(([input]) => String(input))).toStrictEqual([`${API}/mcp?api_key=query-secret`, 'https://other.example/x']);
   });
 
   it('row 36: uses a token set after the client is made', async () => {
@@ -343,24 +345,43 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent[0].headers.get('x-api-key')).toBe('new');
   });
 
-  it('row 37: removes a placed query parameter from a send error', async () => {
-    // The fake fails the way node-fetch does, with the URL in the message.
-    const key = 'query-secret';
+  // Each row: the token, and the error the base fetch throws for the sent
+  // URL. Each error holds the credential, as those of node-fetch, Bun and a
+  // custom fetch can.
+  const sendErrors: [string, TokenResponse, (url: string) => unknown][] = [
+    [
+      'the URL in the message and the cause message',
+      queryKey('query-secret'),
+      (url) => new TypeError(`request to ${url} failed`, { cause: new Error(`connect ECONNREFUSED for ${url}`) }),
+    ],
+    ['the URL in a path field', queryKey('query-secret'), (url) => Object.assign(new TypeError('Unable to connect'), { path: url })],
+    ['a header value in a field', headerKey('header-secret'), () => Object.assign(new TypeError('failed'), { headers: 'X-API-Key: header-secret' })],
+    ['the URL in a read-only message', queryKey('query-secret'), (url) => new DOMException(`failed ${url}`, 'NetworkError')],
+    ['the URL in a thrown string', queryKey('query-secret'), (url) => `failed ${url}`],
+  ];
+
+  it.each(sendErrors)('row 37: replaces a send error with %s by a TypeError that names only the host', async (_name, token, makeError) => {
     const send = jest.fn(async (input: RequestInfo | URL) => {
-      throw new TypeError(`request to ${String(input)} failed`, {
-        cause: new Error(`connect ECONNREFUSED for ${String(input)}`),
-      });
+      throw makeError(String(input));
     });
-    const ctx = new AccessContext({ [API]: queryKey(key) });
+    const ctx = new AccessContext({ [API]: token });
     const error = await rejection(ctx.httpClient({ fetch: send as unknown as typeof fetch })(`${API}/mcp`));
-    expect(send.mock.calls.map(([input]) => String(input))).toStrictEqual([`${API}/mcp?api_key=${key}`]);
     expect(error).toBeInstanceOf(TypeError);
-    expect(error.cause).toBeInstanceOf(Error);
-    for (let e: unknown = error; e instanceof Error; e = (e as { cause?: unknown }).cause) {
-      expect(e.message).toContain(`${API}/mcp`);
-      expect(e.message).not.toContain(key);
-      expect(e.message).not.toContain('api_key');
-    }
+    expect([error.message, error.cause]).toStrictEqual(['fetch failed: request to host "api.example" failed', undefined]);
+    expect(Object.getOwnPropertyNames(error).sort()).toStrictEqual(['message', 'stack']);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws the abort reason when the signal aborts during the send', async () => {
+    const controller = new AbortController();
+    const reason = new Error('stop');
+    const send = jest.fn(async (input: RequestInfo | URL) => {
+      controller.abort(reason);
+      throw new DOMException(`aborted ${String(input)}`, 'AbortError');
+    });
+    const ctx = new AccessContext({ [API]: queryKey('query-secret') });
+    const error = await rejection(ctx.httpClient({ fetch: send as unknown as typeof fetch })(`${API}/mcp`, { signal: controller.signal }));
+    expect(error).toBe(reason);
   });
 
   it('row 52: works when read off the context and called alone', async () => {

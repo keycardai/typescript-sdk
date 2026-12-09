@@ -114,6 +114,11 @@ export class AccessContext {
    * The client reads the body of a request with the token into memory, so it
    * can send the body again on a 307 or 308 redirect.
    *
+   * When the base `fetch` fails on a hop with the token, the client throws
+   * a `TypeError` that names only the host and has no cause, or
+   * `signal.reason` when the request's signal has aborted. A failure on a hop
+   * without the token is thrown unchanged.
+   *
    * @throws {CredentialPlacementError} when a placement, origin, path or
    *   redirect rule fails. The request or hop is not sent.
    * @throws {ResourceAccessError} what `access(resource)` throws, and the

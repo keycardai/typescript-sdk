@@ -90,7 +90,7 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
         // The client sets method, headers, body, redirect and signal. The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
         response = await send(sent.url.href, { ...init, method, headers: sent.headers, body, redirect: "manual", signal });
       } catch (error) {
-        throw scrubError(error, sent.url, withoutQuery(placed!, sent.url));
+        throw withCredential ? sendError(signal, sent.url) : error;
       }
 
       const location = firstLocation(response.headers);
@@ -357,17 +357,13 @@ function setURL(response: Response, href: string, redirected: boolean): Response
   });
 }
 
-/** Replaces `sent`, which can hold a placed query parameter, with `safe` in the messages of `error` and its causes. */
-function scrubError(error: unknown, sent: URL, safe: URL): unknown {
-  if (sent.href === safe.href) return error;
-  for (let e = error, depth = 0; e instanceof Error && depth < 8; e = (e as { cause?: unknown }).cause, depth++) {
-    if (e.message.includes(sent.href)) {
-      try {
-        e.message = e.message.split(sent.href).join(safe.href);
-      } catch {
-        // A DOMException has a read-only message. Leave it.
-      }
-    }
-  }
-  return error;
+/**
+ * The error to throw when the base `fetch` fails on a hop with the
+ * credential. That `fetch` saw the credential in the URL and headers, so its
+ * error is never thrown or kept as a cause. When `signal` has aborted, the
+ * error is `signal.reason`, which comes from the caller.
+ */
+function sendError(signal: AbortSignal, url: URL): unknown {
+  if (signal.aborted) return signal.reason;
+  return new TypeError(`fetch failed: request to host "${url.host}" failed`);
 }
