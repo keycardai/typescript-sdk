@@ -1,3 +1,12 @@
+## 0.46.0-keycardai-oauth (2026-12-09)
+
+### BREAKING CHANGE
+
+- feat(oauth)!: send Keycard-API-Key and Keycard-Password credentials (ECO-541) (#511)
+
+  a token response with a token_type that is not a
+  string fails with invalid_response instead of defaulting to Bearer.
+
 ## 0.45.0-keycardai-oauth (2026-12-08)
 - feat(oauth): verify ES256 and ML-DSA JWTs (#512)
 
