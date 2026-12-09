@@ -1,7 +1,9 @@
 import type { TokenResponse } from "../tokenExchange.js";
 import { ResourceAccessError, type ErrorDetail } from "../errors.js";
+import { accessContextFetch, type AccessContextFetchOptions } from "./accessContextFetch.js";
 
 export type { ErrorDetail } from "../errors.js";
+export type { AccessContextFetchOptions } from "./accessContextFetch.js";
 
 export type AccessContextStatus = "success" | "partial_error" | "error";
 
@@ -9,6 +11,7 @@ export class AccessContext {
   #accessTokens: Map<string, TokenResponse>;
   #resourceErrors: Map<string, ErrorDetail>;
   #error: ErrorDetail | null;
+  #fetch?: typeof fetch;
 
   constructor(accessTokens?: Record<string, TokenResponse>) {
     this.#accessTokens = new Map(accessTokens ? Object.entries(accessTokens) : []);
@@ -80,6 +83,50 @@ export class AccessContext {
       });
     }
     return token;
+  }
+
+  /**
+   * A `fetch` that sends each token in this context to the resource it was
+   * granted for, with the default options of {@link httpClient}. It works
+   * when read off the context and called alone.
+   */
+  get fetch(): typeof fetch {
+    return (this.#fetch ??= accessContextFetch(this));
+  }
+
+  /**
+   * Returns a `fetch` that sends each token in this context to the resource
+   * it was granted for, by the Credential Placement rules.
+   *
+   * A request gets a token when it goes to an `https` or `http` resource's
+   * origin and its path falls under the resource's path. The longest path
+   * wins. Every other request goes to the base `fetch` unchanged. The client
+   * reads the token with `access(resource)` at send time and throws its
+   * errors.
+   *
+   * The client follows redirects itself. A hop keeps the token only while
+   * every hop stays under the original resource. The client calls
+   * `allowRedirect` before each hop of a request with the token, and removes
+   * placed query parameters from the `Location` header of every response and
+   * from `response.url`. When a response has more than one `Location` header,
+   * the client keeps the first.
+   *
+   * The client reads the body of a request with the token into memory, so it
+   * can send the body again on a 307 or 308 redirect. An abort or timeout on
+   * the request's `signal` stops the read.
+   *
+   * When the base `fetch` fails on a hop with the token, the client throws
+   * a `TypeError` that names only the host and has no cause, or
+   * `signal.reason` when the request's signal has aborted. A failure on a hop
+   * without the token is thrown unchanged.
+   *
+   * @throws {CredentialPlacementError} when a placement, origin, path or
+   *   redirect rule fails. The request or hop is not sent.
+   * @throws {ResourceAccessError} what `access(resource)` throws, and the
+   *   global error for every request.
+   */
+  httpClient(options?: AccessContextFetchOptions): typeof fetch {
+    return accessContextFetch(this, options);
   }
 
   hasError(): boolean {

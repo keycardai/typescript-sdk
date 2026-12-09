@@ -288,6 +288,51 @@ function buildResourceAccessMessage(options?: ResourceAccessErrorOptions): strin
   }
 }
 
+/** The rule that refused a credential. */
+export type CredentialPlacementReason =
+  /** `token_type` is not `Bearer`, `Basic`, `Keycard-API-Key` or `Keycard-Password`. */
+  | "unsupported_token_type"
+  /** `method` is missing or breaks a rule. */
+  | "invalid_method"
+  /** A secret is missing or cannot be sent where `method` puts it. */
+  | "invalid_credential"
+  /** The resource is an `http` URL whose host is not loopback. */
+  | "invalid_origin"
+  /** A request or redirect hop has a `.` or `..` path segment. */
+  | "invalid_path"
+  /** Two resources have the longest path match for a request. */
+  | "ambiguous_resource"
+  /** A request got an 11th redirect. */
+  | "too_many_redirects"
+  /** `allowRedirect` refused a redirect from a request with the credential. */
+  | "redirect_refused";
+
+/**
+ * A credential was not placed or not sent. The message names the token type,
+ * when there is one, and the rule that failed. It never includes a secret.
+ * `retryable` is always `false`. The same call fails the same way until the
+ * zone's configuration, the resource or the redirect changes.
+ */
+export class CredentialPlacementError extends Error {
+  readonly retryable = false;
+  /** Empty for `invalid_path`, `ambiguous_resource`, and a `tokenType` that is not a string. */
+  readonly tokenType: string;
+
+  constructor(
+    readonly reason: CredentialPlacementReason,
+    message: string,
+    tokenType = "",
+  ) {
+    super(
+      tokenType
+        ? `credential placement ${reason} for token_type "${tokenType}": ${message}`
+        : `credential placement ${reason}: ${message}`,
+    );
+    this.name = "CredentialPlacementError";
+    this.tokenType = tokenType;
+  }
+}
+
 /**
  * A caller or server configuration problem that retrying will not fix: for
  * example, authorization-server metadata that lacks an endpoint the
