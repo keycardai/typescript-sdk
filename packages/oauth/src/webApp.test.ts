@@ -541,7 +541,7 @@ describe('web-app flow', () => {
       expect(body.has('client_secret')).toBe(false);
     });
 
-    it('maps invalid_grant to a non-retryable RefreshGrantError', async () => {
+    it('row 15: maps invalid_grant to a non-retryable RefreshGrantError', async () => {
       mockFetch(() =>
         jsonResponse(400, { error: 'invalid_grant', error_description: 'refresh token revoked' }),
       );

@@ -122,6 +122,7 @@ export const PERMANENT_ERROR_CODES: readonly string[] = Object.freeze([
   "expired_token",
   "insufficient_authorization",
   "invalid_client",
+  "invalid_grant",
 ]);
 
 /** Reports whether `errorCode` is in `PERMANENT_ERROR_CODES`. */
@@ -165,9 +166,8 @@ export class RefreshGrantError extends OAuthError {
  * discovery request.
  *
  * `retryable` is `true` for an HTTP 5xx or 429, whatever the error code.
- * Otherwise it is `false` for a code in `PERMANENT_ERROR_CODES` and for
- * `invalid_grant`, whose only recovery is a new device authorization
- * request, and `false` for an HTTP error without an OAuth error body. For a failed discovery
+ * Otherwise it is `false` for a code in `PERMANENT_ERROR_CODES` or an
+ * HTTP error without an OAuth error body. For a failed discovery
  * request it is `true` for a network error, a timeout, a 5xx, or a 429, and
  * `false` for any other status, a malformed document, or an issuer mismatch.
  * It is `true` for every other failure, including `authorization_pending`,
@@ -187,7 +187,7 @@ export class DeviceGrantError extends OAuthError {
     const status = this.status;
     const transientStatus = status !== undefined && (status >= 500 || status === 429);
     this.retryable =
-      options?.retryable ?? (transientStatus || (!isPermanentErrorCode(errorCode) && errorCode !== "invalid_grant"));
+      options?.retryable ?? (transientStatus || !isPermanentErrorCode(errorCode));
     this.cause = options?.cause;
   }
 }

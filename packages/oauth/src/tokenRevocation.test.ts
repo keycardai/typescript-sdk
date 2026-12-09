@@ -154,7 +154,7 @@ describe('revokeToken', () => {
 
   it.each([
     { status: 401, code: 'invalid_client', description: 'Client authentication failed', retryable: false },
-    { status: 400, code: 'invalid_grant', description: 'Token belongs to another client', retryable: true },
+    { status: 400, code: 'invalid_grant', description: 'Token belongs to another client', retryable: false },
     { status: 400, code: 'unsupported_token_type', description: 'Token type not supported', retryable: true },
   ])('token revocation row 7: preserves $code, description, reason and status with retryable $retryable', async ({ status, code, description, retryable }) => {
     const failure = oauthFailure(status, code, description);
@@ -215,10 +215,10 @@ describe('revokeToken', () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it.each(['invalid_grant', 'unsupported_token_type'])(
-    'token revocation row 12: %s is retryable per the base table',
-    async (code) => {
-      await expect(oauthFailure(400, code, 'Token cannot be revoked')).rejects.toMatchObject({ retryable: true });
+  it.each([{ code: 'invalid_grant', retryable: false }, { code: 'unsupported_token_type', retryable: true }])(
+    'token revocation row 12: $code has retryable $retryable per the base table',
+    async ({ code, retryable }) => {
+      await expect(oauthFailure(400, code, 'Token cannot be revoked')).rejects.toMatchObject({ retryable });
     },
   );
 
