@@ -1,3 +1,7 @@
+## 0.11.2-keycardai-eve (2026-12-09)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.46.0`.
+
 ## 0.11.1-keycardai-eve (2026-12-08)
 
 - Released for the dependency bump: `@keycardai/oauth` to `^0.45.0`.
