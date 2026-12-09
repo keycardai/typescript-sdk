@@ -384,6 +384,32 @@ describe('AccessContext.httpClient sending', () => {
     expect(error).toBe(reason);
   });
 
+  it('rejects with the timeout reason and cancels the body while it reads a stalled request body', async () => {
+    const server = fakeServer();
+    const { fetch } = client({ [API]: headerKey() }, server);
+    let canceled: unknown;
+    const body = new ReadableStream({
+      start: (controller) => controller.enqueue(new TextEncoder().encode('a')),
+      cancel: (reason) => {
+        canceled = reason;
+      },
+    });
+    const init = { method: 'POST', body, duplex: 'half', signal: AbortSignal.timeout(50) };
+    const error = await rejection(fetch(`${API}/x`, init as RequestInit));
+    expect(error.name).toBe('TimeoutError');
+    expect(canceled).toBe(error);
+    expect(server.sent).toHaveLength(0);
+  });
+
+  it('rejects with the abort reason when the signal is already aborted', async () => {
+    const server = fakeServer();
+    const { fetch } = client({ [API]: headerKey() }, server);
+    const reason = new Error('stop');
+    const error = await rejection(fetch(`${API}/x`, { method: 'POST', body: 'payload', signal: AbortSignal.abort(reason) }));
+    expect(error).toBe(reason);
+    expect(server.sent).toHaveLength(0);
+  });
+
   it('row 52: works when read off the context and called alone', async () => {
     const server = fakeServer();
     const original = globalThis.fetch;

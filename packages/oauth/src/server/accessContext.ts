@@ -112,7 +112,8 @@ export class AccessContext {
    * the client keeps the first.
    *
    * The client reads the body of a request with the token into memory, so it
-   * can send the body again on a 307 or 308 redirect.
+   * can send the body again on a 307 or 308 redirect. An abort or timeout on
+   * the request's `signal` stops the read.
    *
    * When the base `fetch` fails on a hop with the token, the client throws
    * a `TypeError` that names only the host and has no cause, or

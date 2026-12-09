@@ -67,7 +67,7 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
     // The credential replaces the caller's Authorization header. Hops that lose the credential do not get it back.
     headers.delete("authorization");
     // Read once so a 307 or 308 redirect can send it again.
-    let body: ArrayBuffer | null = request.body ? await request.arrayBuffer() : null;
+    let body = await readBody(request, signal);
     let current = url;
     let withCredential = true;
     let placed: TokenPresentation | undefined;
@@ -321,6 +321,38 @@ function dropCookie(header: string | null, name: string): string[] {
     .split(";")
     .map((cookie) => cookie.trim())
     .filter((cookie) => cookie !== "" && cookie.split("=", 1)[0].trim() !== name);
+}
+
+/**
+ * Reads the body of `request` into memory. When `signal` aborts, the read is
+ * canceled and the promise rejects with `signal.reason`.
+ */
+async function readBody(request: Request, signal: AbortSignal): Promise<ArrayBuffer | null> {
+  signal.throwIfAborted();
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const cancel = () => void reader.cancel(signal.reason).catch(() => {});
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      chunks.push(value);
+      length += value.byteLength;
+    }
+    const body = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      body.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return body.buffer;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
 }
 
 /**
