@@ -107,8 +107,9 @@ export class AccessContext {
    * The client follows redirects itself. A hop keeps the token only while
    * every hop stays under the original resource. The client calls
    * `allowRedirect` before each hop of a request with the token, and removes
-   * placed query parameters from every `Location` header and from
-   * `response.url`.
+   * placed query parameters from the `Location` header of every response and
+   * from `response.url`. When a response has more than one `Location` header,
+   * the client keeps the first.
    *
    * The client reads the body of a request with the token into memory, so it
    * can send the body again on a 307 or 308 redirect.

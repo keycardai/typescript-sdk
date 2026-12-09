@@ -780,6 +780,37 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent).toHaveLength(1);
   });
 
+  // Each row: the status and Location values of the response, the redirect
+  // mode, and the Location the caller gets. The client keeps only the first
+  // Location value. Headers.get joins the values, so a later value would
+  // otherwise sit inside the query of the first.
+  it.each([
+    [201, ['/items/7?api_key=query-secret&x=1'], 'follow', '/items/7?x=1'],
+    [300, ['/items/7?api_key=query-secret'], 'follow', '/items/7'],
+    [201, ['/b?api_key=query-secret', '/c?api_key=query-secret'], 'follow', '/b'],
+    [302, ['http://other.example/landing?x=1', '/b?api_key=query-secret'], 'manual', 'http://other.example/landing?x=1'],
+    [302, ['/b?api_key=query-secret', 'http://other.example/landing?x=1'], 'manual', '/b'],
+  ] as [number, string[], RequestRedirect, string][])(
+    'a %i with Location %j and redirect %s returns Location %j',
+    async (status, locations, mode, expected) => {
+      const server = fakeServer(() => new Response(null, { status, headers: locations.map((l) => ['location', l]) }));
+      const { fetch } = client({ [API]: queryKey('query-secret') }, server);
+      const response = await fetch(`${API}/a`, { redirect: mode });
+      expect([response.status, response.headers.get('location')]).toStrictEqual([status, expected]);
+      expect(server.sent).toHaveLength(1);
+    },
+  );
+
+  it('follows the first of two Location headers', async () => {
+    const locations = ['http://other.example/landing?x=1', '/b?api_key=query-secret'];
+    const server = fakeServer((_url, n) =>
+      n === 0 ? new Response(null, { status: 302, headers: locations.map((l) => ['location', l]) }) : new Response('ok'),
+    );
+    const { fetch } = client({ [API]: queryKey('query-secret') }, server, { allowRedirect: () => true });
+    await fetch(`${API}/a`);
+    expect(server.sent.map((s) => s.url)).toStrictEqual([`${API}/a?api_key=query-secret`, 'http://other.example/landing?x=1']);
+  });
+
   it('throws on a redirect when redirect is error', async () => {
     const server = fakeServer(() => redirect('/next'));
     const { fetch } = client({ [API]: headerKey() }, server);

@@ -93,13 +93,10 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
         throw scrubError(error, sent.url, withoutQuery(placed!, sent.url));
       }
 
-      const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get("location") : null;
-      if (location === null) {
-        return withURL(response, withoutQuery(placed!, sent.url), redirects > 0);
-      }
-      const scrubbedLocation = withoutQueryRef(placed!, location);
-      if (mode === "manual") {
-        return withLocation(response, scrubbedLocation, withoutQuery(placed!, sent.url));
+      const location = firstLocation(response.headers);
+      const scrubbedLocation = location === null ? null : withoutQueryRef(placed!, location);
+      if (scrubbedLocation === null || !REDIRECT_STATUSES.has(response.status) || mode === "manual") {
+        return withURL(response, withoutQuery(placed!, sent.url), redirects > 0, scrubbedLocation);
       }
       await response.body?.cancel();
       if (mode === "error") {
@@ -327,12 +324,27 @@ function dropCookie(header: string | null, name: string): string[] {
 }
 
 /**
+ * The first value of the `Location` header, or null when there is none.
+ * `Headers.get` joins several values with ", ", and a URL does not hold a
+ * space.
+ */
+function firstLocation(headers: Headers): string | null {
+  const value = headers.get("location");
+  return value === null ? null : value.split(", ", 1)[0];
+}
+
+/**
  * Returns a copy of `response` whose `url` is `url`, which has no placed query
  * parameter. The copy is a new `Response`, so the URL it holds internally,
  * which `clone()` reads, is never the sent URL. Its `clone()` keeps `url` and
- * `redirected`.
+ * `redirected`. A non-null `location` replaces the `Location` header.
  */
-function withURL(response: Response, url: URL, redirected: boolean, headers = response.headers): Response {
+function withURL(response: Response, url: URL, redirected: boolean, location: string | null): Response {
+  let headers = response.headers;
+  if (location !== null) {
+    headers = new Headers(headers);
+    headers.set("location", location);
+  }
   const copy = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   return setURL(copy, url.href, redirected);
 }
@@ -343,13 +355,6 @@ function setURL(response: Response, href: string, redirected: boolean): Response
     redirected: { value: redirected, configurable: true },
     clone: { value: () => setURL(Response.prototype.clone.call(response), href, redirected), configurable: true },
   });
-}
-
-/** Returns a copy of `response` with its `Location` header set to `location`. */
-function withLocation(response: Response, location: string, url: URL): Response {
-  const headers = new Headers(response.headers);
-  headers.set("location", location);
-  return withURL(response, url, false, headers);
 }
 
 /** Replaces `sent`, which can hold a placed query parameter, with `safe` in the messages of `error` and its causes. */
