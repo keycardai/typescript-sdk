@@ -1,3 +1,6 @@
+## 0.8.1-keycardai-a2a (2026-12-10)
+- fix(a2a): uniform 503 for ML-DSA on unsupported runtimes (#547)
+
 ## 0.8.0-keycardai-a2a (2026-12-10)
 
 - Released for the dependency bump: `@keycardai/express` to `^0.13.0`.
