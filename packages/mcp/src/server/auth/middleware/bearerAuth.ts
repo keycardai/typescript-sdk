@@ -99,6 +99,8 @@ export type BearerAuthMiddlewareOptions = ResourceBindingOptions & BearerIntrosp
    * whose `iss` doesn't match are rejected before any key lookup.
    */
   issuers?: string | readonly string[];
+  /** Signature algorithms accepted by the auto-constructed verifier. */
+  algorithms?: readonly string[];
   /**
    * Audience(s) to enforce when auto-constructing the default verifier. When
    * set, tokens must present an `aud` that contains one of these values.
@@ -115,7 +117,10 @@ export type BearerAuthMiddlewareOptions = ResourceBindingOptions & BearerIntrosp
 };
 
 export function requireBearerAuth(options: BearerAuthMiddlewareOptions): RequestHandler {
-  const { verifier, issuers, audiences, requiredScopes = [], zoneResolver } = options;
+  const { verifier, issuers, audiences, algorithms, requiredScopes = [], zoneResolver } = options;
+  if (verifier && algorithms !== undefined) {
+    throw new ConfigurationError("Configure algorithms on the supplied verifier instead");
+  }
   const binding = resolveResourceBinding(options);
   validateAudience(binding, audiences);
   if (binding.mode === "perZone" && (!zoneResolver || (verifier && !verifier.verifyAccessTokenForZone))) {
@@ -135,11 +140,13 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
     const keyring = new JWKSOAuthKeyring();
     if (binding.mode === "perZone") {
       const verifiers = new Map([...binding.entries].map(([zone, identifier]) => [
-        zone, makeJWTAccessTokenVerifier(keyring, { issuers: configuredIssuers.get(zone)!, audiences: identifier.value }),
+        zone, makeJWTAccessTokenVerifier(keyring, {
+          issuers: configuredIssuers.get(zone)!, audiences: identifier.value, algorithms,
+        }),
       ]));
       verify = (token, zone) => verifiers.get(zone!)!.verifyAccessToken(token);
     } else {
-      const jwt = makeJWTAccessTokenVerifier(keyring, { issuers: [...configuredIssuers.values()], audiences });
+      const jwt = makeJWTAccessTokenVerifier(keyring, { issuers: [...configuredIssuers.values()], audiences, algorithms });
       verify = token => jwt.verifyAccessToken(token);
     }
   } else {
@@ -159,6 +166,7 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
     const jwt = makeJWTAccessTokenVerifier(keyring, {
       issuers: configuredIssuers,
       audiences: binding.mode === "single" ? binding.identifier.value : audiences,
+      algorithms,
     });
     verify = token => jwt.verifyAccessToken(token);
   }
