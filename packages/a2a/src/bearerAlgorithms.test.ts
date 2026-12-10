@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import type { Request } from "express";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import { KeycardUser, keycardUserBuilder, UNAUTHENTICATED_JSONRPC_CODE } from "./auth.js";
 
 const path = new URL("../../oauth/src/jwt/ml-dsa.test-vectors.json", import.meta.url);
@@ -16,6 +17,14 @@ const native = key && await crypto.subtle.importKey(
 const vectorIt = key ? it : it.skip;
 
 afterEach(() => jest.restoreAllMocks());
+
+it("rejects an unsupported algorithm at setup", () => {
+  expect(() => keycardUserBuilder({
+    issuer: "https://issuer.example",
+    audience: "https://resource.example",
+    algorithms: ["HS256"],
+  })).toThrow(ConfigurationError);
+});
 
 vectorIt.each(native ? [true, false] : [false])("row 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
