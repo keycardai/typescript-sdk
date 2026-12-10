@@ -1,3 +1,6 @@
+## 0.8.0-keycardai-cloudflare (2026-12-10)
+- feat(cloudflare): configure bearer signature algorithms (#536)
+
 ## 0.7.3-keycardai-cloudflare (2026-12-09)
 
 - Released for the dependency bump: `@keycardai/oauth` to `^0.46.0`.
