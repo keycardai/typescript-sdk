@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, expect, it, jest } from "@jest/globals";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import { verifyBearerToken } from "./auth.js";
 import { createKeycardWorker } from "./worker.js";
 import type { KeycardEnv } from "./types.js";
@@ -17,6 +18,14 @@ const native = key && await crypto.subtle.importKey(
 const vectorIt = key ? it : it.skip;
 
 afterEach(() => jest.restoreAllMocks());
+
+it("rejects an unsupported algorithm at setup", () => {
+  expect(() => createKeycardWorker({
+    resourceIdentifier: "https://resource.example",
+    algorithms: ["HS256"],
+    fetch: async () => new Response("protected"),
+  })).toThrow(ConfigurationError);
+});
 
 vectorIt.each(native ? [true, false] : [false])("rows 6 and shared 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");

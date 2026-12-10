@@ -4,6 +4,8 @@ import {
 } from "@keycardai/oauth/credentialDiscovery";
 import { CredentialDiscoveryError } from "@keycardai/oauth/errors";
 import { configureBearerIntrospection } from "@keycardai/oauth/bearerIntrospection";
+import { JWTVerifier } from "@keycardai/oauth/jwt/verifier";
+import { JWKSOAuthKeyring } from "@keycardai/oauth/keyring";
 import { verifyRequest, isAuthError } from "./auth.js";
 import { handleMetadata } from "./metadata.js";
 import { WorkersClientSecret, WorkersWebIdentity } from "./credentials.js";
@@ -29,6 +31,12 @@ export function createKeycardWorker<Env extends KeycardEnv = KeycardEnv>(
   const binding = resolveResourceBinding(options);
   validateAudience(binding, options.audiences);
   validateZoneResolver(binding, options.zoneResolver);
+  if (options.algorithms !== undefined) {
+    new JWTVerifier(new JWKSOAuthKeyring(), {
+      issuers: "https://issuer.invalid",
+      algorithms: options.algorithms,
+    });
+  }
   const introspect = configureBearerIntrospection(options,
     (binding.mode === "perZone" || binding.mode === "shared") && binding.entries.size > 1);
   if (binding.mode === "legacy") warnLegacy("createKeycardWorker");
