@@ -177,7 +177,9 @@ export function zoneAuthenticator(
   // every token while the challenge names a correct-looking URL.
   const zoneUrl = trimTrailingSlashes(options.zoneUrl);
   const metadata = metadataUrl(zoneUrl);
-  let verify = options.verify;
+  let verify = options.algorithms === undefined
+    ? options.verify
+    : zoneVerify(zoneUrl, options.resource, options.algorithms);
 
   return async (request: Request): Promise<ZoneAuthUser> => {
     const token = bearer(request);
@@ -189,7 +191,7 @@ export function zoneAuthenticator(
         "A zone-issued bearer token is required",
       );
     }
-    if (verify === undefined) verify = zoneVerify(zoneUrl, options.resource, options.algorithms);
+    if (verify === undefined) verify = zoneVerify(zoneUrl, options.resource);
 
     let caller: VerifiedCaller;
     try {
