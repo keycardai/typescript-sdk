@@ -6,9 +6,11 @@ import type { TokenVerifierOptions } from "@keycardai/oauth/server/tokenVerifier
 import type { AccessToken } from "@keycardai/oauth/server/accessToken";
 import { JWTVerifier } from "@keycardai/oauth/jwt/verifier";
 import { JWKSOAuthKeyring } from "@keycardai/oauth/keyring";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import type { RequestContext } from "@a2a-js/sdk/server";
 import { JsonRpcTransportError } from "@a2a-js/sdk/errors";
 import { KEYCARD_ACCESS_TOKEN } from "@keycardai/express";
+import { requireAlgorithmSupport } from "./algorithmSupport.js";
 
 /**
  * JSON-RPC error code used when `keycardUserBuilder` rejects a request.
@@ -103,6 +105,13 @@ export type KeycardUserBuilderOptions = Pick<
  * handlers return as a JSON-RPC error body over HTTP 200 with no
  * `WWW-Authenticate` challenge. Prefer the `requireBearerAuth` composition.
  *
+ * When `options.algorithms` lists an ML-DSA algorithm the runtime's WebCrypto
+ * cannot verify, every request gets the same HTTP 503
+ * `{"error":"temporarily_unavailable"}` with no `WWW-Authenticate`, before
+ * credentials are read, and the builder throws a `ConfigurationError`. The
+ * runtime is probed once per process and the configuration error is logged
+ * once.
+ *
  * Python equivalent: `KeycardServerCallContextBuilder`, the auth extension
  * point of `a2a-sdk` where Keycard auth is wired in.
  */
@@ -123,8 +132,14 @@ export function keycardUserBuilder(options?: KeycardUserBuilderOptions): UserBui
         allowedAlgorithms: options.algorithms,
       })
     : undefined;
+  const checkAlgorithms = requireAlgorithmSupport(options?.algorithms);
 
   return async (req: Request): Promise<User> => {
+    if (checkAlgorithms && !(await checkAlgorithms())) {
+      if (req.res && !req.res.headersSent) req.res.status(503).json({ error: "temporarily_unavailable" });
+      throw new ConfigurationError("Bearer verification is unavailable: WebCrypto ML-DSA support is required.");
+    }
+
     // Token already verified by requireBearerAuth middleware: reuse it.
     // Trust only the KEYCARD_ACCESS_TOKEN provenance brand, never bare
     // req.auth, which other middleware (e.g. express-jwt) also populates.
