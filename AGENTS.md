@@ -68,6 +68,7 @@ Conventional commits: `type(scope): description`.
 - Tests here are hermetic: jest suites next to the source (`*.test.ts`, `src/__tests__/`) with `fetch` stubbed or in-process local servers. No test may need a live Keycard zone or network.
 - Live coverage against real zones belongs to the eval in `keycardai/templates`, not this repo.
 - `packages/sdk` has no tests; the sibling floors job's export check is its only coverage.
+- **No encoded credentials in test source.** Build `Authorization: Basic …` values when the test runs with `basicAuth(id, secret)` or `basicCredentials(id, secret)` from `packages/<pkg>/test/basicAuth.ts` (or by base64-encoding the plain `id:secret`), never as precomputed base64 literals, including expected values in assertions. Where a spec row writes `base64("…")`, keep it as a call. Secret scanning flags `Basic <base64>` literals even when the credentials are fake. The helper lives outside `src/` so it is not built or published; a package without one gets a copy (the floors job copies only the package's own directory, so tests can't import across packages).
 
 ## Idioms and gotchas
 
