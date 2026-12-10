@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import { zoneAuthenticator } from "./servedAuth.js";
+import { bearerJwt } from "../test/authHeaders.js";
 
 const path = new URL("../../oauth/src/jwt/ml-dsa.test-vectors.json", import.meta.url);
 const vectors = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
@@ -28,7 +29,7 @@ it("reports unsupported configured ML-DSA once before inspecting credentials", a
   await Promise.all([
     expect(hook(new Request(resource))).rejects.toMatchObject({ status: 503 }),
     expect(hook(new Request(resource, {
-      headers: { Authorization: "Bearer eyJhbGciOiJNTC1EU0EtNjUifQ.e30.AA" },
+      headers: { Authorization: bearerJwt({ alg: "ML-DSA-65" }) },
     }))).rejects.toMatchObject({ status: 503 }),
   ]);
   expect(importKey).toHaveBeenCalledTimes(1);

@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import { requireBearerAuth, subdomainZoneResolver, type AuthenticatedRequest } from './bearerAuth.js';
 import { createKeycardMiddleware } from './middleware.js';
+import { basicAuth } from '../test/authHeaders.js';
 import { ClientSecret, TokenVerifier } from '@keycardai/oauth/server';
 import type { AccessToken } from '@keycardai/oauth/server';
 import { ConfigurationError, InvalidTokenError, JWKSKeyNotFoundError } from '@keycardai/oauth/errors';
@@ -124,7 +125,7 @@ describe('requireBearerAuth', () => {
     const app = makeApp(makeVerifier(VALID_TOKEN));
     const res = await request(app)
       .get('/resource')
-      .set('Authorization', 'Basic abc123');
+      .set('Authorization', basicAuth('user', 'pass'));
     expect(res.status).toBe(401);
   });
 

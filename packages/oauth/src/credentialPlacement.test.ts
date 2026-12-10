@@ -10,6 +10,7 @@ import {
 } from './credentialPlacement.js';
 import { CredentialPlacementError, type CredentialPlacementReason } from './errors.js';
 import { deserializeTokenResponse, type TokenResponse } from './tokenExchange.js';
+import { basicAuth } from '../test/authHeaders.js';
 
 // The rows of the Credential Placement spec, specs/oauth-client/credential-placement.md
 // in keycard-sdk-spec. A case for a spec row starts its title with the row.
@@ -49,12 +50,12 @@ describe('tokenPresentation', () => {
       { accessToken: 't', tokenType: 'bearer', method: { in: 'header', name: 'X-API-Key' } },
       { headers: { authorization: 'Bearer t' } },
     ],
-    ['row 5: Basic', { accessToken: 'pw', tokenType: 'Basic', userId: 'svc' }, { headers: { authorization: 'Basic c3ZjOnB3' } }],
+    ['row 5: Basic', { accessToken: 'pw', tokenType: 'Basic', userId: 'svc' }, { headers: { authorization: basicAuth('svc', 'pw') } }],
     // RFC 7617 section 2: base64 over the UTF-8 bytes.
     [
       'Basic with non-ASCII user_id and password',
       { accessToken: 'pässwörd', tokenType: 'Basic', userId: 'josé' },
-      { headers: { authorization: 'Basic am9zw6k6cMOkc3N3w7ZyZA==' } },
+      { headers: { authorization: basicAuth('josé', 'pässwörd') } },
     ],
     ['row 6: API key in a header', apiKey({ in: 'header', name: 'X-API-Key' }), { headers: { 'x-api-key': 'k' } }],
     ['row 7: API key in Authorization', apiKey({ in: 'header', name: 'authorization' }), { headers: { authorization: 'k' } }],
