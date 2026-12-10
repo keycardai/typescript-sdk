@@ -5,6 +5,7 @@ import { jsonRpcHandler, restHandler } from "@a2a-js/sdk/server/express";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import { keycardUserBuilder } from "./auth.js";
 import { buildAgentCard, createKeycardRequestHandler } from "./server.js";
+import { basicAuth } from "../test/basicAuth.js";
 
 // The probe result is cached per process, so this suite runs in its own file.
 afterEach(() => jest.restoreAllMocks());
@@ -50,7 +51,7 @@ it("answers every request with one 503 when the runtime lacks a configured ML-DS
     return authorization ? pending.set("Authorization", authorization) : pending;
   };
   const responses = await Promise.all(["jsonrpc", "rest"].flatMap((path) =>
-    [undefined, "Basic dXNlcjpwYXNz", bearer("RS256"), bearer("ML-DSA-65")].map((authorization) => send(path, authorization))));
+    [undefined, basicAuth("user", "pass"), bearer("RS256"), bearer("ML-DSA-65")].map((authorization) => send(path, authorization))));
   for (const response of responses) {
     expect(response.status).toBe(503);
     expect(response.body).toEqual({ error: "temporarily_unavailable" });

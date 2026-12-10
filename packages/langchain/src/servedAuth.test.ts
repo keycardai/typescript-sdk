@@ -32,6 +32,7 @@ import {
 } from "./servedAuth.js";
 import { callerFromRuntime } from "./servedCaller.js";
 import { FakeToolCallingModel, recordingZoneClient } from "./testUtils.js";
+import { basicAuth } from "../test/basicAuth.js";
 
 const ZONE = "https://zone.example.test";
 const RESOURCE = "https://agent.example.test";
@@ -104,7 +105,7 @@ describe("zoneAuthenticator", () => {
   });
 
   it.each([
-    ["a non-bearer scheme", "Basic YWRhOm9wZW4="],
+    ["a non-bearer scheme", basicAuth("ada", "open")],
     ["a scheme with no token", "Bearer"],
     ["an empty header", ""],
   ])("challenges %s", async (_name, authorization) => {
