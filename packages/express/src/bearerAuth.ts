@@ -22,6 +22,7 @@ import {
   bearerChallenge, metadataChallenge, requestTarget, resolveResourceBinding, validateAudience, warnLegacy, zoneIssuers,
   type Audience, type ResourceBinding, type ResourceBindingOptions,
 } from "./resourceBinding.js";
+import { requireAlgorithmSupport } from "./algorithmSupport.js";
 
 /**
  * Provenance brand for downstream Keycard packages: `requireBearerAuth` stamps
@@ -114,6 +115,10 @@ export type BearerAuthOptions = ResourceBindingOptions & BearerIntrospectionOpti
  * - 503 `{"error":"temporarily_unavailable"}` with no `WWW-Authenticate` when
  *   the zone's signing keys or metadata could not be fetched or the status
  *   could not be checked by introspection.
+ * - The same 503 for every request, before credentials are read, when
+ *   `algorithms` lists an ML-DSA algorithm the runtime's WebCrypto cannot
+ *   verify. The runtime is probed once per process and the configuration
+ *   error is logged once.
  *
  * Usage with a zone URL:
  * ```ts
@@ -156,12 +161,17 @@ export function bearerAuthHandler(
     ? binding.entries.size > 1
     : "verifier" in options ? options.verifier.isMultiZone : options.enableMultiZone ?? false;
   const introspect = configureBearerIntrospection(options, multiZone);
+  const checkAlgorithms = requireAlgorithmSupport(options.algorithms);
   if (binding.mode === "legacy" && warn) warnLegacy("requireBearerAuth", audience);
 
   return async (req: Request, res: Response, next: NextFunction) => {
     let resourceMetadataUrl: string | undefined;
 
     try {
+      if (checkAlgorithms && !(await checkAlgorithms())) {
+        res.status(503).json({ error: "temporarily_unavailable" });
+        return;
+      }
       const zone = binding.mode === "perZone" ? zoneResolver?.(req) : undefined;
       const identifier = binding.mode === "perZone"
         ? (zone ? binding.entries.get(zone) : undefined)
