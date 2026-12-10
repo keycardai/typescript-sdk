@@ -291,6 +291,9 @@ function configureVerifier(
   }
   const issuer = options.zoneUrl ?? buildIssuerFromZoneId(options.zoneId);
   if (!issuer) throw new ConfigurationError("requireBearerAuth: either zoneUrl or zoneId is required");
+  if (options.algorithms !== undefined) {
+    new JWTVerifier(options.keyring ?? new JWKSOAuthKeyring(), { issuers: issuer, algorithms: options.algorithms });
+  }
   const configuredIssuers = zoneIssuers(binding, issuer);
   if (binding.mode === "perZone") {
     const keyring = options.keyring ?? new JWKSOAuthKeyring();

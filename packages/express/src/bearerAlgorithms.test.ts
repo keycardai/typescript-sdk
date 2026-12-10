@@ -21,6 +21,16 @@ const vectorIt = key ? it : it.skip;
 
 afterEach(() => jest.restoreAllMocks());
 
+it("rejects an unsupported algorithm at setup", () => {
+  const options = {
+    zoneUrl: "https://issuer.example",
+    resourceIdentifier: "https://resource.example",
+    algorithms: ["HS256"],
+  };
+  expect(() => requireBearerAuth(options)).toThrow(ConfigurationError);
+  expect(() => createKeycardMiddleware(options).requireBearerAuth()).toThrow(ConfigurationError);
+});
+
 vectorIt.each(native ? [true, false] : [false])("rows 6 and shared 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
   const token = `${key.header}.${payload}.${key.signature}`;
