@@ -1,3 +1,6 @@
+## 0.13.1-keycardai-express (2026-12-10)
+- fix(express): uniform 503 for ML-DSA on unsupported runtimes (#546)
+
 ## 0.13.0-keycardai-express (2026-12-10)
 - feat(express): configure bearer signature algorithms (#534)
 
