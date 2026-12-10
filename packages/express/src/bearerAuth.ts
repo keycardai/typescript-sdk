@@ -68,6 +68,7 @@ export interface AuthenticatedRequest extends Request {
 export type BearerAuthOptions = ResourceBindingOptions & BearerIntrospectionOptions & { audience?: Audience } & (
   | {
       verifier: TokenVerifier;
+      algorithms?: never;
       requiredScopes?: readonly string[];
       zoneResolver?: (req: Request) => string | undefined;
     }
@@ -84,6 +85,8 @@ export type BearerAuthOptions = ResourceBindingOptions & BearerIntrospectionOpti
       zoneId?: string;
       enableMultiZone?: boolean;
       keyring?: TokenVerifierOptions["keyring"];
+      /** Signature algorithms accepted by the verifier. */
+      algorithms?: readonly string[];
       requiredScopes?: readonly string[];
       /**
        * Resolves the zone ID for the incoming request. When it returns a
@@ -276,6 +279,9 @@ function configureVerifier(
   binding: ResourceBinding,
 ): (token: string, zone?: string) => Promise<AccessToken | null> {
   if ("verifier" in options) {
+    if (options.algorithms !== undefined) {
+      throw new ConfigurationError("Configure algorithms on the supplied verifier instead");
+    }
     if (binding.mode === "perZone") {
       throw new ConfigurationError("Per-zone resource binding requires zoneUrl or zoneId instead of a pre-built verifier");
     }
@@ -285,11 +291,17 @@ function configureVerifier(
   }
   const issuer = options.zoneUrl ?? buildIssuerFromZoneId(options.zoneId);
   if (!issuer) throw new ConfigurationError("requireBearerAuth: either zoneUrl or zoneId is required");
+  if (options.algorithms !== undefined) {
+    new JWTVerifier(options.keyring ?? new JWKSOAuthKeyring(), { issuers: issuer, algorithms: options.algorithms });
+  }
   const configuredIssuers = zoneIssuers(binding, issuer);
   if (binding.mode === "perZone") {
     const keyring = options.keyring ?? new JWKSOAuthKeyring();
     const verifiers = new Map([...binding.entries].map(([zone, identifier]) => [
-      zone, new TokenVerifier({ issuer: configuredIssuers.get(zone)!, audience: identifier.value, keyring }),
+      zone, new TokenVerifier({
+        issuer: configuredIssuers.get(zone)!, audience: identifier.value, keyring,
+        allowedAlgorithms: options.algorithms,
+      }),
     ]));
     return async (token, zone) => (zone && verifiers.get(zone)?.verifyToken(token)) || null;
   }
@@ -300,6 +312,7 @@ function configureVerifier(
       audience: audiences,
       enableMultiZone: options.enableMultiZone,
       keyring: options.keyring,
+      allowedAlgorithms: options.algorithms,
     });
     return (token, zone) => zone ? verifier.verifyTokenForZone(token, zone) : verifier.verifyToken(token);
   }
@@ -312,7 +325,7 @@ function configureVerifier(
     const issuers = sharedIssuers ?? (base ? `${base.protocol}//${zone}.${base.host}` : issuer);
     const verifier = new JWTVerifier(keyring, {
       issuers,
-      algorithms: ["RS256"],
+      algorithms: options.algorithms,
       audiences: binding.mode === "shared" ? binding.identifier.value : undefined,
     });
     let claims: Awaited<ReturnType<JWTVerifier["verify"]>>;
