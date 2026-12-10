@@ -70,6 +70,7 @@ export function createKeycardWorker<Env extends KeycardEnv = KeycardEnv>(
       const authOptions = {
         issuers: env.KEYCARD_ISSUER,
         audiences: options.audiences,
+        algorithms: options.algorithms,
         requiredScopes: options.requiredScopes,
         zoneResolver: options.zoneResolver,
       };

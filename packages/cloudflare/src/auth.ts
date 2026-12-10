@@ -153,6 +153,7 @@ export async function verifyRequest(
     const verifier = new JWTVerifier(sharedKeyring, {
       issuers,
       audiences: identifier?.value ?? options.audiences,
+      algorithms: options.algorithms,
     });
     const claims = await verifier.verify(token);
 
