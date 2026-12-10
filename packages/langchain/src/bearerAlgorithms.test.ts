@@ -17,6 +17,25 @@ const vectorIt = key ? it : it.skip;
 
 afterEach(() => jest.restoreAllMocks());
 
+it("reports unsupported configured ML-DSA once before inspecting credentials", async () => {
+  const importKey = jest.spyOn(crypto.subtle, "importKey").mockRejectedValue(
+    new DOMException("unsupported algorithm", "NotSupportedError"),
+  );
+  const report = jest.spyOn(console, "error").mockImplementation(() => {});
+  const algorithms = ["RS256", "ML-DSA-65"];
+  const resource = "https://resource.example";
+  const hook = zoneAuthenticator({ zoneUrl: "https://issuer.example", resource, algorithms });
+  await Promise.all([
+    expect(hook(new Request(resource))).rejects.toMatchObject({ status: 503 }),
+    expect(hook(new Request(resource, {
+      headers: { Authorization: "Bearer eyJhbGciOiJNTC1EU0EtNjUifQ.e30.AA" },
+    }))).rejects.toMatchObject({ status: 503 }),
+  ]);
+  expect(importKey).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report.mock.calls[0][0]).toBeInstanceOf(ConfigurationError);
+});
+
 it("rejects an unsupported algorithm at setup", () => {
   expect(() => zoneAuthenticator({
     zoneUrl: "https://issuer.example",

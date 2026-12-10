@@ -32,6 +32,7 @@
 import { createHash } from "node:crypto";
 import { JWKSOAuthKeyring, JWTVerifier } from "@keycardai/oauth";
 import { ConfigurationError } from "@keycardai/oauth/errors";
+import { requireAlgorithmSupport } from "./algorithmSupport.js";
 import { HTTPException, isStudioUser } from "@langchain/langgraph-sdk/auth";
 import type { Auth, AuthFilters } from "@langchain/langgraph-sdk/auth";
 import { OWNER_KEY, SUBJECT_TOKEN_FIELD } from "./servedCaller.js";
@@ -180,8 +181,12 @@ export function zoneAuthenticator(
   let verify = options.algorithms === undefined
     ? options.verify
     : zoneVerify(zoneUrl, options.resource, options.algorithms);
+  const checkAlgorithms = requireAlgorithmSupport(options.algorithms);
 
   return async (request: Request): Promise<ZoneAuthUser> => {
+    if (checkAlgorithms && !(await checkAlgorithms())) {
+      throw new HTTPException(503, { message: "Bearer verifier is unavailable" });
+    }
     const token = bearer(request);
     if (token === null) {
       throw challenge(
