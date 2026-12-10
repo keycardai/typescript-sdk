@@ -5,6 +5,7 @@ import { makeJWTAccessTokenVerifier, toResourceUrl } from "../verifiers/jwt.js";
 import { configureBearerIntrospection, type BearerIntrospectionOptions } from "@keycardai/oauth/bearerIntrospection";
 import { JWKSOAuthKeyring } from "@keycardai/oauth/keyring";
 import { ConfigurationError } from "@keycardai/oauth/errors";
+import { requireAlgorithmSupport } from "./algorithmSupport.js";
 import { getOAuthProtectedResourceMetadataUrl } from "../router.js"
 import { BadRequestError, UnauthorizedError, InvalidTokenError, InsufficientScopeError, HTTPError, OAuthError, JWKSError, JWKSKeyNotFoundError } from "../errors.js";
 import { bearerChallenge, metadataChallenge, requestTarget, resolveResourceBinding, validateAudience, warnLegacy, zoneIssuers, type ResourceBindingOptions } from "../resourceBinding.js";
@@ -99,6 +100,8 @@ export type BearerAuthMiddlewareOptions = ResourceBindingOptions & BearerIntrosp
    * whose `iss` doesn't match are rejected before any key lookup.
    */
   issuers?: string | readonly string[];
+  /** Signature algorithms accepted by the auto-constructed verifier. */
+  algorithms?: readonly string[];
   /**
    * Audience(s) to enforce when auto-constructing the default verifier. When
    * set, tokens must present an `aud` that contains one of these values.
@@ -115,7 +118,10 @@ export type BearerAuthMiddlewareOptions = ResourceBindingOptions & BearerIntrosp
 };
 
 export function requireBearerAuth(options: BearerAuthMiddlewareOptions): RequestHandler {
-  const { verifier, issuers, audiences, requiredScopes = [], zoneResolver } = options;
+  const { verifier, issuers, audiences, algorithms, requiredScopes = [], zoneResolver } = options;
+  if (verifier && algorithms !== undefined) {
+    throw new ConfigurationError("Configure algorithms on the supplied verifier instead");
+  }
   const binding = resolveResourceBinding(options);
   validateAudience(binding, audiences);
   if (binding.mode === "perZone" && (!zoneResolver || (verifier && !verifier.verifyAccessTokenForZone))) {
@@ -135,11 +141,13 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
     const keyring = new JWKSOAuthKeyring();
     if (binding.mode === "perZone") {
       const verifiers = new Map([...binding.entries].map(([zone, identifier]) => [
-        zone, makeJWTAccessTokenVerifier(keyring, { issuers: configuredIssuers.get(zone)!, audiences: identifier.value }),
+        zone, makeJWTAccessTokenVerifier(keyring, {
+          issuers: configuredIssuers.get(zone)!, audiences: identifier.value, algorithms,
+        }),
       ]));
       verify = (token, zone) => verifiers.get(zone!)!.verifyAccessToken(token);
     } else {
-      const jwt = makeJWTAccessTokenVerifier(keyring, { issuers: [...configuredIssuers.values()], audiences });
+      const jwt = makeJWTAccessTokenVerifier(keyring, { issuers: [...configuredIssuers.values()], audiences, algorithms });
       verify = token => jwt.verifyAccessToken(token);
     }
   } else {
@@ -159,12 +167,14 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
     const jwt = makeJWTAccessTokenVerifier(keyring, {
       issuers: configuredIssuers,
       audiences: binding.mode === "single" ? binding.identifier.value : audiences,
+      algorithms,
     });
     verify = token => jwt.verifyAccessToken(token);
   }
   const multiZone = ((binding.mode === "perZone" || binding.mode === "shared") && binding.entries.size > 1)
     || (verifier ? verifier.isMultiZone !== false : Array.isArray(issuers) && new Set(issuers).size > 1);
   const introspect = configureBearerIntrospection(options, multiZone);
+  const checkAlgorithms = requireAlgorithmSupport(algorithms);
   if (binding.mode === "legacy") warnLegacy("requireBearerAuth", audiences);
 
   return async (req, res, next) => {
@@ -172,6 +182,10 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
     let resourceMetadataUrl: string | undefined;
 
     try {
+      if (checkAlgorithms && !(await checkAlgorithms())) {
+        res.status(503).json({ error: "temporarily_unavailable" });
+        return;
+      }
       if (binding.mode === "legacy") {
         requestUrl = parseRequestUrl(req);
         resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(requestUrl);
