@@ -80,6 +80,8 @@ export type AuthenticatedFetchHandler<Env extends KeycardEnv = KeycardEnv> = (
 ) => Response | Promise<Response>;
 
 export interface KeycardWorkerOptions<Env extends KeycardEnv = KeycardEnv> extends ResourceBindingOptions, BearerIntrospectionOptions {
+  /** Signature algorithms accepted by the bearer verifier. */
+  algorithms?: readonly string[];
   /**
    * Audience(s) verified tokens must be intended for. Bind this to the
    * Worker's public URL (the resource identifier registered in Keycard) so
@@ -125,6 +127,8 @@ export interface MetadataOptions extends ResourceBindingOptions {
 // =============================================================================
 
 export interface BearerAuthOptions extends ResourceBindingOptions, BearerIntrospectionOptions {
+  /** Signature algorithms accepted by the bearer verifier. */
+  algorithms?: readonly string[];
   /**
    * Issuer(s) to trust. Required — tokens whose `iss` is not in this set are
    * rejected before any JWKS lookup. Pass the same Keycard zone URL you
