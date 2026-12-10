@@ -1,3 +1,8 @@
+## 2.4.0-keycardai-mcp (2026-12-10)
+
+- Released for the dependency bump: `@keycardai/express` to `^0.13.0`.
+- feat(mcp): configure bearer signature algorithms (#535)
+
 ## 2.3.2-keycardai-mcp (2026-12-09)
 
 - Released for the dependency bump: `@keycardai/oauth` to `^0.46.0`.
