@@ -13,6 +13,7 @@ import {
   JWKSKeyNotFoundError,
 } from "@keycardai/oauth/errors";
 import { omitWhenPrinted } from "./printed.js";
+import { checkStandaloneAlgorithmSupport } from "./algorithmSupport.js";
 import type { AuthInfo, BearerAuthOptions } from "./types.js";
 import {
   bearerChallenge, metadataChallenge, requestTarget, resolveResourceBinding, validateAudience, validateZoneResolver,
@@ -80,6 +81,9 @@ export async function verifyBearerToken(
   request: Request,
   options: BearerAuthOptions,
 ): Promise<AuthInfo | Response> {
+  if (!(await checkStandaloneAlgorithmSupport(options.algorithms))) {
+    return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+  }
   return verifyRequest(request, options);
 }
 
@@ -153,6 +157,7 @@ export async function verifyRequest(
     const verifier = new JWTVerifier(sharedKeyring, {
       issuers,
       audiences: identifier?.value ?? options.audiences,
+      algorithms: options.algorithms,
     });
     const claims = await verifier.verify(token);
 
