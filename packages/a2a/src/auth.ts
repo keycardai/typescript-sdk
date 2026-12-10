@@ -4,6 +4,8 @@ import type { UserBuilder } from "@a2a-js/sdk/server/express";
 import { TokenVerifier } from "@keycardai/oauth/server/tokenVerifier";
 import type { TokenVerifierOptions } from "@keycardai/oauth/server/tokenVerifier";
 import type { AccessToken } from "@keycardai/oauth/server/accessToken";
+import { JWTVerifier } from "@keycardai/oauth/jwt/verifier";
+import { JWKSOAuthKeyring } from "@keycardai/oauth/keyring";
 import type { RequestContext } from "@a2a-js/sdk/server";
 import { JsonRpcTransportError } from "@a2a-js/sdk/errors";
 import { KEYCARD_ACCESS_TOKEN } from "@keycardai/express";
@@ -65,7 +67,10 @@ export class KeycardUser implements User {
 export type KeycardUserBuilderOptions = Pick<
   TokenVerifierOptions,
   "issuer" | "audience" | "enableMultiZone" | "keyring" | "requiredScopes"
->;
+> & {
+  /** Signature algorithms accepted by the standalone verifier. */
+  algorithms?: readonly string[];
+};
 
 /**
  * Returns a `UserBuilder` for `@a2a-js/sdk`'s Express handlers that injects
@@ -102,6 +107,12 @@ export type KeycardUserBuilderOptions = Pick<
  * point of `a2a-sdk` where Keycard auth is wired in.
  */
 export function keycardUserBuilder(options?: KeycardUserBuilderOptions): UserBuilder {
+  if (options?.algorithms !== undefined) {
+    new JWTVerifier(options.keyring ?? new JWKSOAuthKeyring(), {
+      issuers: options.issuer,
+      algorithms: options.algorithms,
+    });
+  }
   const verifier = options
     ? new TokenVerifier({
         issuer: options.issuer,
@@ -109,6 +120,7 @@ export function keycardUserBuilder(options?: KeycardUserBuilderOptions): UserBui
         enableMultiZone: options.enableMultiZone,
         keyring: options.keyring,
         requiredScopes: options.requiredScopes,
+        allowedAlgorithms: options.algorithms,
       })
     : undefined;
 
