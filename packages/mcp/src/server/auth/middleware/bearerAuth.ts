@@ -5,6 +5,7 @@ import { makeJWTAccessTokenVerifier, toResourceUrl } from "../verifiers/jwt.js";
 import { configureBearerIntrospection, type BearerIntrospectionOptions } from "@keycardai/oauth/bearerIntrospection";
 import { JWKSOAuthKeyring } from "@keycardai/oauth/keyring";
 import { ConfigurationError } from "@keycardai/oauth/errors";
+import { requireAlgorithmSupport } from "./algorithmSupport.js";
 import { getOAuthProtectedResourceMetadataUrl } from "../router.js"
 import { BadRequestError, UnauthorizedError, InvalidTokenError, InsufficientScopeError, HTTPError, OAuthError, JWKSError, JWKSKeyNotFoundError } from "../errors.js";
 import { bearerChallenge, metadataChallenge, requestTarget, resolveResourceBinding, validateAudience, warnLegacy, zoneIssuers, type ResourceBindingOptions } from "../resourceBinding.js";
@@ -173,6 +174,7 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
   const multiZone = ((binding.mode === "perZone" || binding.mode === "shared") && binding.entries.size > 1)
     || (verifier ? verifier.isMultiZone !== false : Array.isArray(issuers) && new Set(issuers).size > 1);
   const introspect = configureBearerIntrospection(options, multiZone);
+  const checkAlgorithms = requireAlgorithmSupport(algorithms);
   if (binding.mode === "legacy") warnLegacy("requireBearerAuth", audiences);
 
   return async (req, res, next) => {
@@ -180,6 +182,10 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
     let resourceMetadataUrl: string | undefined;
 
     try {
+      if (checkAlgorithms && !(await checkAlgorithms())) {
+        res.status(503).json({ error: "temporarily_unavailable" });
+        return;
+      }
       if (binding.mode === "legacy") {
         requestUrl = parseRequestUrl(req);
         resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(requestUrl);

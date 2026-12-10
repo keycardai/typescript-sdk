@@ -19,6 +19,29 @@ const vectorIt = key ? it : it.skip;
 
 afterEach(() => jest.restoreAllMocks());
 
+it("reports unsupported configured ML-DSA once before inspecting credentials", async () => {
+  const importKey = jest.spyOn(crypto.subtle, "importKey").mockRejectedValue(
+    new DOMException("unsupported algorithm", "NotSupportedError"),
+  );
+  const report = jest.spyOn(console, "error").mockImplementation(() => {});
+  const algorithms = ["RS256", "ML-DSA-65"];
+  const app = express();
+  app.use(requireBearerAuth({
+    issuers: "https://issuer.example", resourceIdentifier: "https://resource.example", algorithms,
+  }));
+  const responses = await Promise.all([
+    request(app).get("/"),
+    request(app).get("/").set("Authorization", "Bearer eyJhbGciOiJNTC1EU0EtNjUifQ.e30.AA"),
+  ]);
+  for (const response of responses) {
+    expect(response.status).toBe(503);
+    expect(response.headers["www-authenticate"]).toBeUndefined();
+  }
+  expect(importKey).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report.mock.calls[0][0]).toBeInstanceOf(ConfigurationError);
+});
+
 vectorIt.each(native ? [true, false] : [false])("row 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
   const token = `${key.header}.${payload}.${key.signature}`;
