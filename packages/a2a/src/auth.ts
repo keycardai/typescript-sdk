@@ -65,7 +65,10 @@ export class KeycardUser implements User {
 export type KeycardUserBuilderOptions = Pick<
   TokenVerifierOptions,
   "issuer" | "audience" | "enableMultiZone" | "keyring" | "requiredScopes"
->;
+> & {
+  /** Signature algorithms accepted by the standalone verifier. */
+  algorithms?: readonly string[];
+};
 
 /**
  * Returns a `UserBuilder` for `@a2a-js/sdk`'s Express handlers that injects
@@ -109,6 +112,7 @@ export function keycardUserBuilder(options?: KeycardUserBuilderOptions): UserBui
         enableMultiZone: options.enableMultiZone,
         keyring: options.keyring,
         requiredScopes: options.requiredScopes,
+        allowedAlgorithms: options.algorithms,
       })
     : undefined;
 
