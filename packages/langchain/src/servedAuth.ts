@@ -155,9 +155,10 @@ function zoneVerify(zoneUrl: string, resource: string, algorithms?: readonly str
  * the middleware can read the caller's token from
  * (`identitySource: "auth_user"`).
  *
- * Every rejection, including an unexpected failure inside verification, is a
- * 401 carrying a `WWW-Authenticate: Bearer` challenge that names the zone's
- * metadata URL, so a client learns where to sign in.
+ * Bearer authentication failures, including unexpected verification failures,
+ * return a 401 with a `WWW-Authenticate: Bearer` challenge naming the zone's
+ * metadata URL. If the configured `algorithms` require ML-DSA support that the
+ * runtime lacks, the hook returns 503 with "Bearer verifier is unavailable".
  */
 export function zoneAuthenticator(
   options: ZoneAuthenticatorOptions,
