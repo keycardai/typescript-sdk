@@ -8,12 +8,16 @@ const vectors = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : unde
 const key = vectors?.["ML-DSA-65"];
 const native = key && await crypto.subtle.importKey(
   "raw-public" as "raw", Uint8Array.from(Buffer.from(key.jwk.pub, "base64url")), key.jwk.alg, false, ["verify"],
-).then(() => true, () => false);
-const vectorIt = native ? it : it.skip;
+).then(() => true, (error: unknown) => {
+  if (error && typeof error === "object" && "name" in error &&
+    (error.name === "TypeError" || error.name === "NotSupportedError")) return false;
+  throw error;
+});
+const vectorIt = key ? it : it.skip;
 
 afterEach(() => jest.restoreAllMocks());
 
-vectorIt.each([true, false])("row 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
+vectorIt.each(native ? [true, false] : [false])("row 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
   const token = `${key.header}.${payload}.${key.signature}`;
   const options = optIn ? { algorithms: ["ML-DSA-65"] } : {};
