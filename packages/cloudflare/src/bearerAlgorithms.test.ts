@@ -19,6 +19,49 @@ const vectorIt = key ? it : it.skip;
 
 afterEach(() => jest.restoreAllMocks());
 
+it("reports unsupported configured ML-DSA once before inspecting credentials", async () => {
+  const importKey = jest.spyOn(crypto.subtle, "importKey").mockRejectedValue(
+    new DOMException("unsupported algorithm", "NotSupportedError"),
+  );
+  const report = jest.spyOn(console, "error").mockImplementation(() => {});
+  const algorithms = ["RS256", "ML-DSA-65"];
+  const resourceIdentifier = "https://resource.example";
+  const worker = createKeycardWorker({ algorithms, resourceIdentifier, fetch: async () => new Response("protected") });
+  const env = { KEYCARD_ISSUER: "https://issuer.example" } as KeycardEnv;
+  const responses = await Promise.all([
+    worker.fetch!(new Request(resourceIdentifier), env, {} as ExecutionContext),
+    worker.fetch!(new Request(resourceIdentifier, {
+      headers: { Authorization: "Bearer eyJhbGciOiJNTC1EU0EtNjUifQ.e30.AA" },
+    }), env, {} as ExecutionContext),
+  ]);
+  for (const response of responses) {
+    expect(response.status).toBe(503);
+    expect(response.headers.has("WWW-Authenticate")).toBe(false);
+  }
+  expect(importKey).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report.mock.calls[0][0]).toBeInstanceOf(ConfigurationError);
+});
+
+it("caches unsupported ML-DSA for standalone calls with the same algorithms", async () => {
+  const importKey = jest.spyOn(crypto.subtle, "importKey").mockRejectedValue(new TypeError("unsupported algorithm"));
+  const report = jest.spyOn(console, "error").mockImplementation(() => {});
+  const resourceIdentifier = "https://resource.example";
+  const requests = [
+    new Request(resourceIdentifier),
+    new Request(resourceIdentifier, { headers: { Authorization: "Bearer eyJhbGciOiJNTC1EU0EtNDRifQ.e30.AA" } }),
+  ];
+  for (const request of requests) {
+    const result = await verifyBearerToken(request, {
+      issuers: "https://issuer.example", resourceIdentifier, algorithms: ["ML-DSA-44"],
+    });
+    expect(result).toMatchObject({ status: 503 });
+  }
+  expect(importKey).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report.mock.calls[0][0]).toBeInstanceOf(ConfigurationError);
+});
+
 it("rejects an unsupported algorithm at setup", () => {
   expect(() => createKeycardWorker({
     resourceIdentifier: "https://resource.example",

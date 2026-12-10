@@ -6,6 +6,7 @@ import { CredentialDiscoveryError } from "@keycardai/oauth/errors";
 import { configureBearerIntrospection } from "@keycardai/oauth/bearerIntrospection";
 import { JWTVerifier } from "@keycardai/oauth/jwt/verifier";
 import { JWKSOAuthKeyring } from "@keycardai/oauth/keyring";
+import { requireAlgorithmSupport } from "./algorithmSupport.js";
 import { verifyRequest, isAuthError } from "./auth.js";
 import { handleMetadata } from "./metadata.js";
 import { WorkersClientSecret, WorkersWebIdentity } from "./credentials.js";
@@ -31,14 +32,16 @@ export function createKeycardWorker<Env extends KeycardEnv = KeycardEnv>(
   const binding = resolveResourceBinding(options);
   validateAudience(binding, options.audiences);
   validateZoneResolver(binding, options.zoneResolver);
-  if (options.algorithms !== undefined) {
+  const algorithms = options.algorithms?.slice();
+  if (algorithms !== undefined) {
     new JWTVerifier(new JWKSOAuthKeyring(), {
       issuers: "https://issuer.invalid",
-      algorithms: options.algorithms,
+      algorithms,
     });
   }
   const introspect = configureBearerIntrospection(options,
     (binding.mode === "perZone" || binding.mode === "shared") && binding.entries.size > 1);
+  const checkAlgorithms = requireAlgorithmSupport(algorithms);
   if (binding.mode === "legacy") warnLegacy("createKeycardWorker");
 
   // Cache the WebIdentity instance across requests (module-level is safe —
@@ -73,12 +76,16 @@ export function createKeycardWorker<Env extends KeycardEnv = KeycardEnv>(
         return metadataResponse;
       }
 
+      if (checkAlgorithms && !(await checkAlgorithms())) {
+        return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+      }
+
       // Verify bearer token. `KEYCARD_ISSUER` from env is the trust anchor:
       // tokens with any other `iss` are rejected before any JWKS lookup.
       const authOptions = {
         issuers: env.KEYCARD_ISSUER,
         audiences: options.audiences,
-        algorithms: options.algorithms,
+        algorithms,
         requiredScopes: options.requiredScopes,
         zoneResolver: options.zoneResolver,
       };
