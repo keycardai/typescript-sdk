@@ -31,6 +31,7 @@
 
 import { createHash } from "node:crypto";
 import { JWKSOAuthKeyring, JWTVerifier } from "@keycardai/oauth";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import { HTTPException, isStudioUser } from "@langchain/langgraph-sdk/auth";
 import type { Auth, AuthFilters } from "@langchain/langgraph-sdk/auth";
 import { OWNER_KEY, SUBJECT_TOKEN_FIELD } from "./servedCaller.js";
@@ -61,6 +62,8 @@ export interface ZoneAuthenticatorOptions {
    * zone's JWKS. Tests pass a stub so the suite needs no zone and no network.
    */
   verify?: VerifyToken;
+  /** Signature algorithms accepted by the default verifier. */
+  algorithms?: readonly string[];
 }
 
 /** What the hook returns: the verified caller, plus the bearer they sent. */
@@ -119,10 +122,11 @@ function bearer(request: Request): string | null {
 }
 
 /** Verify against the zone's JWKS, audienced at this agent's resource. */
-function zoneVerify(zoneUrl: string, resource: string): VerifyToken {
+function zoneVerify(zoneUrl: string, resource: string, algorithms?: readonly string[]): VerifyToken {
   const verifier = new JWTVerifier(new JWKSOAuthKeyring(), {
     issuers: [zoneUrl],
     audiences: [resource],
+    ...(algorithms === undefined ? {} : { algorithms }),
   });
 
   return async (token: string): Promise<VerifiedCaller> => {
@@ -165,6 +169,9 @@ export function zoneAuthenticator(
       "zoneAuthenticator requires a resource (the token audience)",
     );
   }
+  if (options.verify !== undefined && options.algorithms !== undefined) {
+    throw new ConfigurationError("Configure algorithms on the custom verifier instead");
+  }
   // Zone tokens carry no trailing slash in their issuer, and the verifier
   // matches issuers exactly, so a slash on the configured zoneUrl would reject
   // every token while the challenge names a correct-looking URL.
@@ -182,7 +189,7 @@ export function zoneAuthenticator(
         "A zone-issued bearer token is required",
       );
     }
-    if (verify === undefined) verify = zoneVerify(zoneUrl, options.resource);
+    if (verify === undefined) verify = zoneVerify(zoneUrl, options.resource, options.algorithms);
 
     let caller: VerifiedCaller;
     try {
