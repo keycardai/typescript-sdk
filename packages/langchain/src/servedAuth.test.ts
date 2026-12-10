@@ -32,7 +32,7 @@ import {
 } from "./servedAuth.js";
 import { callerFromRuntime } from "./servedCaller.js";
 import { FakeToolCallingModel, recordingZoneClient } from "./testUtils.js";
-import { basicAuth } from "../test/basicAuth.js";
+import { basicAuth } from "../test/authHeaders.js";
 
 const ZONE = "https://zone.example.test";
 const RESOURCE = "https://agent.example.test";

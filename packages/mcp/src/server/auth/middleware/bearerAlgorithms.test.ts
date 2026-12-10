@@ -4,6 +4,7 @@ import express from "express";
 import request from "supertest";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import { requireBearerAuth } from "./bearerAuth.js";
+import { bearerJwt } from "../../../../test/authHeaders.js";
 
 const path = new URL("../../../../../oauth/src/jwt/ml-dsa.test-vectors.json", import.meta.url);
 const vectors = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
@@ -31,7 +32,7 @@ it("reports unsupported configured ML-DSA once before inspecting credentials", a
   }));
   const responses = await Promise.all([
     request(app).get("/"),
-    request(app).get("/").set("Authorization", "Bearer eyJhbGciOiJNTC1EU0EtNjUifQ.e30.AA"),
+    request(app).get("/").set("Authorization", bearerJwt({ alg: "ML-DSA-65" })),
   ]);
   for (const response of responses) {
     expect(response.status).toBe(503);

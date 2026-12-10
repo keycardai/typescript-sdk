@@ -5,7 +5,7 @@ import {
   JWKSFetchError,
   JWKSDiscoveryError,
 } from "@keycardai/oauth/errors";
-import { basicAuth } from "../../test/basicAuth.js";
+import { basicAuth } from "../../test/authHeaders.js";
 
 const mockVerify = jest.fn();
 

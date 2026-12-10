@@ -4,7 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import { requireBearerAuth, subdomainZoneResolver, type AuthenticatedRequest } from './bearerAuth.js';
 import { createKeycardMiddleware } from './middleware.js';
-import { basicAuth } from '../test/basicAuth.js';
+import { basicAuth } from '../test/authHeaders.js';
 import { ClientSecret, TokenVerifier } from '@keycardai/oauth/server';
 import type { AccessToken } from '@keycardai/oauth/server';
 import { ConfigurationError, InvalidTokenError, JWKSKeyNotFoundError } from '@keycardai/oauth/errors';

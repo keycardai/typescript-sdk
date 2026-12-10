@@ -10,7 +10,7 @@ import {
 } from './credentialPlacement.js';
 import { CredentialPlacementError, type CredentialPlacementReason } from './errors.js';
 import { deserializeTokenResponse, type TokenResponse } from './tokenExchange.js';
-import { basicAuth } from '../test/basicAuth.js';
+import { basicAuth } from '../test/authHeaders.js';
 
 // The rows of the Credential Placement spec, specs/oauth-client/credential-placement.md
 // in keycard-sdk-spec. A case for a spec row starts its title with the row.

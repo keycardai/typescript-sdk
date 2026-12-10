@@ -4,7 +4,7 @@ import request from "supertest";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import { requireBearerAuth } from "./bearerAuth.js";
 import { createKeycardMiddleware } from "./middleware.js";
-import { basicAuth } from "../test/basicAuth.js";
+import { basicAuth, bearerJwt } from "../test/authHeaders.js";
 
 // The probe result is cached per process, so this suite runs in its own file.
 afterEach(() => jest.restoreAllMocks());
@@ -32,8 +32,8 @@ it("answers every request with one 503 when the runtime lacks a configured ML-DS
     const responses = await Promise.all([
       request(app).get("/"),
       request(app).get("/").set("Authorization", basicAuth("user", "pass")),
-      request(app).get("/").set("Authorization", "Bearer eyJhbGciOiJSUzI1NiJ9.e30.AA"),
-      request(app).get("/").set("Authorization", "Bearer eyJhbGciOiJNTC1EU0EtNDQifQ.e30.AA"),
+      request(app).get("/").set("Authorization", bearerJwt({ alg: "RS256" })),
+      request(app).get("/").set("Authorization", bearerJwt({ alg: "ML-DSA-44" })),
     ]);
     for (const response of responses) {
       expect(response.status).toBe(503);

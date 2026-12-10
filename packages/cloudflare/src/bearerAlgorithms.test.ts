@@ -4,6 +4,7 @@ import { ConfigurationError } from "@keycardai/oauth/errors";
 import { verifyBearerToken } from "./auth.js";
 import { createKeycardWorker } from "./worker.js";
 import type { KeycardEnv } from "./types.js";
+import { bearerJwt } from "../test/authHeaders.js";
 
 const path = new URL("../../oauth/src/jwt/ml-dsa.test-vectors.json", import.meta.url);
 const vectors = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
@@ -31,7 +32,7 @@ it("reports unsupported configured ML-DSA once before inspecting credentials", a
   const responses = await Promise.all([
     worker.fetch!(new Request(resourceIdentifier), env, {} as ExecutionContext),
     worker.fetch!(new Request(resourceIdentifier, {
-      headers: { Authorization: "Bearer eyJhbGciOiJNTC1EU0EtNjUifQ.e30.AA" },
+      headers: { Authorization: bearerJwt({ alg: "ML-DSA-65" }) },
     }), env, {} as ExecutionContext),
   ]);
   for (const response of responses) {
@@ -49,7 +50,7 @@ it("caches unsupported ML-DSA for standalone calls with the same algorithms", as
   const resourceIdentifier = "https://resource.example";
   const requests = [
     new Request(resourceIdentifier),
-    new Request(resourceIdentifier, { headers: { Authorization: "Bearer eyJhbGciOiJNTC1EU0EtNDRifQ.e30.AA" } }),
+    new Request(resourceIdentifier, { headers: { Authorization: bearerJwt({ alg: "ML-DSA-44" }) } }),
   ];
   for (const request of requests) {
     const result = await verifyBearerToken(request, {

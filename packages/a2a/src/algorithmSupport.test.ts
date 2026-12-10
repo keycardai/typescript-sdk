@@ -5,7 +5,7 @@ import { jsonRpcHandler, restHandler } from "@a2a-js/sdk/server/express";
 import { ConfigurationError } from "@keycardai/oauth/errors";
 import { keycardUserBuilder } from "./auth.js";
 import { buildAgentCard, createKeycardRequestHandler } from "./server.js";
-import { basicAuth } from "../test/basicAuth.js";
+import { basicAuth } from "../test/authHeaders.js";
 
 // The probe result is cached per process, so this suite runs in its own file.
 afterEach(() => jest.restoreAllMocks());
