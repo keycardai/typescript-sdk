@@ -164,7 +164,12 @@ export async function exchangeAuthorizationCode(
   });
 
   if (!response.ok) {
-    throw await tokenEndpointError(response, "Authorization code exchange");
+    const error = await tokenEndpointError(response, "Authorization code exchange");
+    const { status } = response;
+    if (error.errorCode === "invalid_grant" && status >= 400 && status < 500 && status !== 429) {
+      throw new OAuthError(error.errorCode, error.message, error.errorUri, { ...error, retryable: false });
+    }
+    throw error;
   }
 
   const text = await readResponseText(response);
