@@ -58,6 +58,10 @@ Conventional commits: `type(scope): description`.
 - Merge-triggered and manual bumps on both release lines share the `release-main` concurrency group in `bump-package.yml`. Active runs are not canceled, and up to 100 runs can queue. Once a run starts, it fetches the target branch and release tags before planning from the current tip and the ranges recorded in those tags. Tag-triggered npm publishes run separately so a bump can wait for a preceding package to appear on npm.
 - Never hand-edit `version` in `package.json` or `.cz.toml`, or any `CHANGELOG.md`. `cz bump` owns them and `check-drift` fails CI on a mismatch. Forced increments go through the Bump Package Version workflow (`workflow_dispatch`).
 
+## Pull requests
+
+- Fill in the Docs impact line from `.github/pull_request_template.md`: `none` only when nothing an SDK user can see changed, otherwise a keycardai/docs PR or a Linear issue for the docs work. PRs opened through the API or `gh pr create --body` don't get the template, so copy the section into the body.
+
 ## Spec first
 
 - Behavior shared across the Keycard SDKs is defined in `keycardai/keycard-sdk-spec`. A contract change (new or changed operation, field, default, error, or wire format) starts as a spec PR there, then is implemented here against that spec's Unit Tests rows.
