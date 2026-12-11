@@ -186,18 +186,19 @@ describe('exchangeAuthorizationCode', () => {
   });
 
   it.each([
-    { status: 400, retryable: false },
-    { status: 429, retryable: true },
-    { status: 503, retryable: true },
-  ])('classifies invalid_client on HTTP $status as retryable=$retryable', async ({ status, retryable }) => {
+    { errorCode: 'invalid_client', status: 400, retryable: false },
+    { errorCode: 'invalid_client', status: 429, retryable: true },
+    { errorCode: 'invalid_client', status: 503, retryable: true },
+    { errorCode: 'invalid_request', status: 400, retryable: false },
+  ])('classifies $errorCode on HTTP $status as retryable=$retryable', async ({ errorCode, status, retryable }) => {
     fetchMock
       .mockImplementationOnce(async () => metadataResponse())
-      .mockImplementationOnce(async () => jsonResponse(status, { error: 'invalid_client' }));
+      .mockImplementationOnce(async () => jsonResponse(status, { error: errorCode }));
 
     await expect(exchangeAuthorizationCode(ISSUER, 'code', {
       codeVerifier: 'v',
       redirectUri: 'http://localhost:8080/callback',
-    })).rejects.toMatchObject({ errorCode: 'invalid_client', status, retryable });
+    })).rejects.toMatchObject({ errorCode, status, retryable });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
