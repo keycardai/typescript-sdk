@@ -180,6 +180,22 @@ describe('exchangeAuthorizationCode', () => {
     expect((thrown as OAuthError).message).toBe('Authorization code expired');
   });
 
+  it.each([
+    { status: 400, retryable: false },
+    { status: 429, retryable: true },
+    { status: 503, retryable: true },
+  ])('classifies invalid_client on HTTP $status as retryable=$retryable', async ({ status, retryable }) => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => jsonResponse(status, { error: 'invalid_client' }));
+
+    await expect(exchangeAuthorizationCode(ISSUER, 'code', {
+      codeVerifier: 'v',
+      redirectUri: 'http://localhost:8080/callback',
+    })).rejects.toMatchObject({ errorCode: 'invalid_client', status, retryable });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('throws when the AS does not advertise token_endpoint', async () => {
     fetchMock.mockImplementationOnce(async () =>
       new Response(

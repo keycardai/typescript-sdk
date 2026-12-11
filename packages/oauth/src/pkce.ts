@@ -3,10 +3,11 @@ import { requestSignal } from "./requestSignal.js";
 import base64url from "./base64url.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
-import { ConfigurationError, OAuthError, ResponseBodyTooLargeError } from "./errors.js";
+import { ConfigurationError, OAuthError } from "./errors.js";
 import { readResponseText } from "./responseBody.js";
 import { requireClientAuthentication, type ApplicationCredential, type ClientAuthenticator } from "./credentials.js";
 import { deserializeTokenResponse, type TokenResponse } from "./tokenExchange.js";
+import { tokenEndpointError } from "./tokenEndpointError.js";
 
 // =============================================================================
 // PKCE primitives (RFC 7636)
@@ -163,36 +164,7 @@ export async function exchangeAuthorizationCode(
   });
 
   if (!response.ok) {
-    let errorText: string;
-    try {
-      errorText = await readResponseText(response);
-    } catch (e) {
-      if (e instanceof ResponseBodyTooLargeError) throw e;
-      throw new OAuthError(
-        "invalid_response",
-        `Authorization code exchange failed (HTTP ${response.status})`,
-      );
-    }
-    let errorBody: Record<string, unknown> | null = null;
-    try {
-      const json = JSON.parse(errorText) as unknown;
-      if (json && typeof json === "object" && !Array.isArray(json)) {
-        errorBody = json as Record<string, unknown>;
-      }
-    } catch {
-      // non-JSON error body: fall through to generic error
-    }
-    if (errorBody && typeof errorBody.error === "string") {
-      const description = typeof errorBody.error_description === "string"
-        ? errorBody.error_description
-        : errorBody.error;
-      const errorUri = typeof errorBody.error_uri === "string" ? errorBody.error_uri : undefined;
-      throw new OAuthError(errorBody.error, description, errorUri);
-    }
-    throw new OAuthError(
-      "invalid_response",
-      `Authorization code exchange failed (HTTP ${response.status})`,
-    );
+    throw await tokenEndpointError(response, "Authorization code exchange");
   }
 
   const text = await readResponseText(response);
