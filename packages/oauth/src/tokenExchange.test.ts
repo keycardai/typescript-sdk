@@ -68,6 +68,21 @@ describe('TokenExchangeClient', () => {
     globalThis.fetch = originalFetch;
   });
 
+  it.each([{ status: 400, retryable: false }, { status: 429, retryable: true }, { status: 503, retryable: true }])(
+    'base row 7 and token exchange row 14: classifies invalid_grant on HTTP $status without retrying',
+    async ({ status, retryable }) => {
+      fetchMock.mockImplementation(async (input: FetchInput) =>
+        input === TOKEN_ENDPOINT ? Response.json({ error: 'invalid_grant' }, { status }) : mockMetadataResponse(),
+      );
+      const client = new TokenExchangeClient(ISSUER);
+      const failure = client.exchangeToken({ subjectToken: 'subject' });
+
+      await expect(failure).rejects.toBeInstanceOf(OAuthError);
+      await expect(failure).rejects.toMatchObject({ errorCode: 'invalid_grant', status, retryable });
+      expect(fetchMock.mock.calls.filter(([url]) => url === TOKEN_ENDPOINT)).toHaveLength(1);
+    },
+  );
+
   it.each([
     ['6a', 'custom_denial'],
     ['6b', undefined],

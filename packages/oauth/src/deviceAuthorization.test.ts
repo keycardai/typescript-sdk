@@ -719,7 +719,7 @@ describe('device authorization grant', () => {
     });
 
     // The status decides before the code: a 429 or 5xx is retryable even with
-    // a permanent code or invalid_grant.
+    // a permanent code.
     it.each([
       { status: 400, code: 'authorization_pending', retryable: true },
       { status: 400, code: 'slow_down', retryable: true },
@@ -830,7 +830,7 @@ describe('device authorization grant', () => {
     });
 
     // The loop stops on every OAuth error except authorization_pending and slow_down.
-    // `retryable` follows the base spec's permanent-code table, plus invalid_grant on this grant.
+    // `retryable` follows the base spec's permanent-code table.
     it.each([
       { code: 'access_denied', retryable: false },
       { code: 'expired_token', retryable: false },
@@ -838,7 +838,7 @@ describe('device authorization grant', () => {
       { code: 'invalid_client', retryable: false },
       { code: 'invalid_request', retryable: true },
       { code: 'unauthorized_client', retryable: true },
-    ])('stops on $code from the server with a DeviceGrantError that has retryable $retryable', async ({ code, retryable }) => {
+    ])('rows 10 and 12: stops on $code with a DeviceGrantError that has retryable $retryable', async ({ code, retryable }) => {
       const clock = new FakeClock();
       const calls = mockFetch({ polls: [pending, json(400, { error: code }), token] });
 
