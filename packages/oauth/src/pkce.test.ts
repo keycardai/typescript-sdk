@@ -156,11 +156,15 @@ describe('exchangeAuthorizationCode', () => {
     expect(result.scope).toEqual(['read', 'write']);
   });
 
-  it('throws OAuthError on RFC 6749 error response', async () => {
+  it.each([
+    { status: 400, retryable: false },
+    { status: 429, retryable: true },
+    { status: 503, retryable: true },
+  ])('throws OAuthError for invalid_grant on HTTP $status with retryable=$retryable', async ({ status, retryable }) => {
     fetchMock
       .mockImplementationOnce(async () => metadataResponse())
       .mockImplementationOnce(async () =>
-        jsonResponse(400, {
+        jsonResponse(status, {
           error: 'invalid_grant',
           error_description: 'Authorization code expired',
         }),
@@ -178,6 +182,24 @@ describe('exchangeAuthorizationCode', () => {
     expect(thrown).toBeInstanceOf(OAuthError);
     expect((thrown as OAuthError).errorCode).toBe('invalid_grant');
     expect((thrown as OAuthError).message).toBe('Authorization code expired');
+    expect(thrown).toMatchObject({ status, retryable });
+  });
+
+  it.each([
+    { errorCode: 'invalid_client', status: 400, retryable: false },
+    { errorCode: 'invalid_client', status: 429, retryable: true },
+    { errorCode: 'invalid_client', status: 503, retryable: true },
+    { errorCode: 'invalid_request', status: 400, retryable: false },
+  ])('classifies $errorCode on HTTP $status as retryable=$retryable', async ({ errorCode, status, retryable }) => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => jsonResponse(status, { error: errorCode }));
+
+    await expect(exchangeAuthorizationCode(ISSUER, 'code', {
+      codeVerifier: 'v',
+      redirectUri: 'http://localhost:8080/callback',
+    })).rejects.toMatchObject({ errorCode, status, retryable });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('throws when the AS does not advertise token_endpoint', async () => {
