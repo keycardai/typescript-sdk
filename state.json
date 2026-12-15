@@ -16,12 +16,12 @@
     "version": "1.0.0-rc.18"
   },
   "langchain:langchain+@langchain/core+@langchain/langgraph+@langchain/langgraph-sdk": {
-    "run": "https://github.com/keycardai/typescript-sdk/actions/runs/49229582885",
+    "run": "https://github.com/keycardai/typescript-sdk/actions/runs/49480567170",
     "versions": {
-      "@langchain/core": "1.5.4",
-      "@langchain/langgraph": "1.8.0",
-      "@langchain/langgraph-sdk": "1.18.1",
-      "langchain": "1.6.11"
+      "@langchain/core": "1.5.5",
+      "@langchain/langgraph": "1.8.1",
+      "@langchain/langgraph-sdk": "1.18.3",
+      "langchain": "1.6.12"
     }
   }
 }
