@@ -194,6 +194,15 @@ export async function verifyRequest(
       throw new InvalidTokenError("Token not intended for resource");
     }
 
+    // Check expiration
+    if (authInfo.expiresAt && authInfo.expiresAt < Date.now() / 1000) {
+      throw new InvalidTokenError("Token has expired");
+    }
+
+    if (introspect && !await introspect(claims.iss, token)) {
+      throw new InvalidTokenError("Token is inactive");
+    }
+
     // Check required scopes
     const { requiredScopes = [] } = options;
     if (requiredScopes.length > 0) {
@@ -203,15 +212,6 @@ export async function verifyRequest(
       if (!hasAllScopes) {
         throw new InsufficientScopeError("Insufficient scope");
       }
-    }
-
-    // Check expiration
-    if (authInfo.expiresAt && authInfo.expiresAt < Date.now() / 1000) {
-      throw new InvalidTokenError("Token has expired");
-    }
-
-    if (introspect && !await introspect(claims.iss, token)) {
-      throw new InvalidTokenError("Token is inactive");
     }
 
     return omitWhenPrinted(authInfo, "AuthInfo", ["token"]);

@@ -213,6 +213,10 @@ export function bearerAuthHandler(
         }
       }
 
+      if (introspect && !await introspect(accessToken.issuer, token)) {
+        throw new InvalidTokenError("Token is inactive");
+      }
+
       if (
         "requiredScopes" in options &&
         options.requiredScopes &&
@@ -224,10 +228,6 @@ export function bearerAuthHandler(
         if (!hasAllScopes) {
           throw new InsufficientScopeError("Insufficient scope");
         }
-      }
-
-      if (introspect && !await introspect(accessToken.issuer, token)) {
-        throw new InvalidTokenError("Token is inactive");
       }
 
       (req as AuthenticatedRequest).auth = accessToken;

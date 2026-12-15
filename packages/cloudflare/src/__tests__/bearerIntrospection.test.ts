@@ -175,15 +175,31 @@ describe("Workers bearer introspection", () => {
     expect(() => worker({ introspect: true })).toThrow(ConfigurationError);
   });
 
-  it("bearer row 21 and bearer row 25: skips the remote check on invalid tokens or inadequate scopes", async () => {
+  it("bearer row 21: skips the remote check on invalid tokens", async () => {
     const post = stubZone();
     const app = worker({ introspect: true, credential, requiredScopes: ["read"] });
     expect((await app.send(await bearerRequest(issuer, "https://another.example"))).status).toBe(401);
-    const response = await app.send();
-    expect(response.status).toBe(403);
-    expect(response.headers.get("WWW-Authenticate")).toContain('error="insufficient_scope"');
     expect(app.handler).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { row: "25", outcome: () => Response.json({ active: true }), status: 403, error: "insufficient_scope" },
+    { row: "25a", outcome: () => Response.json({ active: false }), status: 401, error: "invalid_token" },
+    { row: "25b", outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
+  ])("bearer row $row: resolves token activity before checking scopes", async ({ outcome, status, error }) => {
+    const post = stubZone([outcome]);
+    const app = worker({ introspect: true, credential, requiredScopes: ["read"] });
+    const response = await app.send();
+    expect(response.status).toBe(status);
+    if (error) {
+      expect(response.headers.get("WWW-Authenticate")).toContain(`error="${error}"`);
+    } else {
+      expect(response.headers.has("WWW-Authenticate")).toBe(false);
+      expect(await response.json()).toEqual({ error: "temporarily_unavailable" });
+    }
+    expect(app.handler).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it("bearer row 22: checks the same token again instead of caching an active response", async () => {

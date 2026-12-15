@@ -116,6 +116,21 @@ describe('revokeToken', () => {
     },
   );
 
+  it('token revocation row 5a: rejects HTTP 204', async () => {
+    transport.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const failure = revokeToken(ISSUER, TOKEN, options);
+    await expect(failure).rejects.toBeInstanceOf(HTTPError);
+    await expect(failure).rejects.toMatchObject({ status: 204 });
+  });
+
+  it('token revocation row 6a: rejects an HTTP issuer without discovery', async () => {
+    await expect(revokeToken('http://zone.example.com', TOKEN, {
+      ...options, metadata: undefined,
+    })).rejects.toThrow(ConfigurationError);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it('token revocation row 6: rejects discovered metadata without an endpoint and never tries a fallback path', async () => {
     transport.mockResolvedValueOnce(Response.json({ issuer: ISSUER }));
 
@@ -132,7 +147,7 @@ describe('revokeToken', () => {
     expect(String(transport.mock.calls[0]![0])).toBe(`${ISSUER}/.well-known/oauth-authorization-server`);
   });
 
-  it('rejects an HTTP endpoint advertised by HTTPS discovery before sending the token or secret', async () => {
+  it('token revocation row 6b: rejects an HTTP endpoint advertised by HTTPS discovery before sending the token or secret', async () => {
     transport.mockResolvedValueOnce(Response.json({
       issuer: ISSUER,
       revocation_endpoint: 'http://zone.example.com/custom/revoke',
@@ -146,7 +161,7 @@ describe('revokeToken', () => {
   });
 
   it('rejects an HTTP endpoint in supplied metadata without making a request', async () => {
-    const metadata = { issuer: 'http://zone.example.com', revocation_endpoint: 'http://zone.example.com/custom/revoke' };
+    const metadata = { issuer: ISSUER, revocation_endpoint: 'http://zone.example.com/custom/revoke' };
 
     await expect(revokeToken(undefined, TOKEN, { ...options, metadata })).rejects.toThrow(ConfigurationError);
     expect(transport).not.toHaveBeenCalled();

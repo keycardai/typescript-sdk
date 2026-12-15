@@ -46,8 +46,8 @@ export async function revokeToken(
   }
 
   const zoneIssuer = issuer ?? metadata?.issuer;
-  if (!isUrlWithProtocol(zoneIssuer, "http:", "https:")) {
-    throw new ConfigurationError("revokeToken requires an HTTP or HTTPS issuer URL");
+  if (!isUrlWithProtocol(zoneIssuer, "https:")) {
+    throw new ConfigurationError("revokeToken requires an HTTPS issuer URL");
   }
   if (metadata) assertMetadataIssuer(zoneIssuer, metadata, "revokeToken");
   const transport = options.fetch ?? globalThis.fetch;
