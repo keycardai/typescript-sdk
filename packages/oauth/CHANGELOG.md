@@ -1,3 +1,6 @@
+## 0.46.1-keycardai-oauth (2026-12-15)
+- fix(oauth): require HTTPS issuers for token revocation (#552)
+
 ## 0.46.0-keycardai-oauth (2026-12-09)
 
 ### BREAKING CHANGE
