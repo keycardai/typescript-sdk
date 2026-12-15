@@ -1,3 +1,5 @@
+## 0.13.2-keycardai-express (2026-12-15)
+
 ## 0.13.1-keycardai-express (2026-12-10)
 - fix(express): uniform 503 for ML-DSA on unsupported runtimes (#546)
 
