@@ -224,6 +224,14 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
         throw new InvalidTokenError("Token not intended for resource");
       }
 
+      if (!!authInfo.expiresAt && authInfo.expiresAt < Date.now() / 1000) {
+        throw new InvalidTokenError("Token has expired");
+      }
+
+      if (introspect && !await introspect(authInfo.issuer, token)) {
+        throw new InvalidTokenError("Token is inactive");
+      }
+
       if (requiredScopes.length > 0) {
         const hasAllScopes = requiredScopes.every(scope =>
           authInfo.scopes.includes(scope)
@@ -232,14 +240,6 @@ export function requireBearerAuth(options: BearerAuthMiddlewareOptions): Request
         if (!hasAllScopes) {
           throw new InsufficientScopeError("Insufficient scope");
         }
-      }
-
-      if (!!authInfo.expiresAt && authInfo.expiresAt < Date.now() / 1000) {
-        throw new InvalidTokenError("Token has expired");
-      }
-
-      if (introspect && !await introspect(authInfo.issuer, token)) {
-        throw new InvalidTokenError("Token is inactive");
       }
 
       (req as Request & { auth?: AuthInfo }).auth = identifier
