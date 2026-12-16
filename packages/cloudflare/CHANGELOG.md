@@ -1,3 +1,5 @@
+## 0.8.2-keycardai-cloudflare (2026-12-16)
+
 ## 0.8.1-keycardai-cloudflare (2026-12-15)
 
 ## 0.8.0-keycardai-cloudflare (2026-12-10)
