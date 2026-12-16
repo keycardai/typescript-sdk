@@ -124,11 +124,11 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       const next = new URL(scrubbedLocation, current);
       checkPath(scrubbedLocation, next);
       const crossOrigin = urlOrigin(current.href) !== urlOrigin(next.href);
-      if (crossOrigin && (init?.mode ?? request.mode) === "same-origin") {
-        throw new TypeError("fetch failed: request mode is same-origin");
-      }
       if (credentialResource !== undefined && !allowRedirect(new URL(current), new URL(next))) {
         throw new CredentialPlacementError("redirect_refused", `redirect to host "${next.host}" refused`, tokenType);
+      }
+      if (crossOrigin && (init?.mode ?? request.mode) === "same-origin") {
+        throw new TypeError("fetch failed: request mode is same-origin");
       }
 
       // The Fetch standard's method and header changes for a redirect.

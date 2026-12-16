@@ -765,10 +765,19 @@ describe('AccessContext.httpClient redirects', () => {
 
   it.each([API, 'https://other.example'])('refuses a cross-origin redirect from %s with request mode same-origin', async (origin) => {
     const server = fakeServer((_url, n) => n === 0 ? redirect('https://elsewhere.example/y') : new Response('ok'));
-    const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect: () => true });
+    const allowRedirect = jest.fn(() => true);
+    const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect });
     const request = new Request(`${origin}/x`, { mode: 'same-origin' });
     await expect(fetch(request)).rejects.toThrow(TypeError);
+    expect(allowRedirect).toHaveBeenCalledTimes(origin === API ? 1 : 0);
     expect(server.sent.map(({ url }) => url)).toStrictEqual([`${origin}/x`]);
+  });
+
+  it('row 38: reports a policy refusal before enforcing same-origin mode', async () => {
+    const server = fakeServer(() => redirect('https://elsewhere.example/y'));
+    const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect: () => false });
+    await placementRejection(fetch(`${API}/x`, { mode: 'same-origin' }), 'redirect_refused', 'Keycard-API-Key');
+    expect(server.sent.map(({ url }) => url)).toStrictEqual([`${API}/x`]);
   });
 
   it.each([307, 308])('does not replay an unmatched streaming request body after a %i', async (status) => {
