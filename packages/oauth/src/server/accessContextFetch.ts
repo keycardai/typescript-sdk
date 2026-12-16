@@ -412,7 +412,7 @@ async function verifyIntegrity(response: Response, metadata: string): Promise<vo
   let strength = 0;
   let hashes: string[] = [];
   for (const entry of metadata.split(/[\t\n\f\r ]+/)) {
-    const match = /^sha(256|384|512)-([^?]*)/.exec(entry);
+    const match = /^sha(256|384|512)-([^?]*)/i.exec(entry);
     if (!match) continue;
     const bits = Number(match[1]);
     if (bits < strength) continue;

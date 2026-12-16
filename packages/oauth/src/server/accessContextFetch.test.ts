@@ -583,6 +583,17 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
       else Reflect.deleteProperty(globalThis, 'crypto');
     }
   });
+
+  it('recognizes uppercase integrity algorithms and ignores unsupported ones on unmatched redirects', async () => {
+    const digest = createHash('sha256').update('ok').digest('base64');
+    const fetch = new AccessContext({}).fetch;
+    await expect(fetch(`${origin}/r`, { integrity: 'SHA256-bad' })).rejects.toThrow('integrity mismatch');
+    for (const integrity of [`SHA256-${digest}`, 'sha1-unsupported']) {
+      const response = await fetch(`${origin}/r`, { integrity });
+      expect(response.redirected).toBe(true);
+      expect(await response.text()).toBe('ok');
+    }
+  });
 });
 
 describe('AccessContext.httpClient paths', () => {
