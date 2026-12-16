@@ -2,6 +2,7 @@ import { z } from "zod";
 import base64url from "./base64url.js";
 import { fetchAuthorizationServerMetadata } from "./discovery.js";
 import {
+  ConfigurationError,
   HTTPError,
   JWKSDiscoveryError,
   JWKSFetchError,
@@ -21,6 +22,7 @@ import {
   type JwtAlgorithm,
 } from "./jwt/algorithms.js";
 import { isTransientMetadataFailure, MetadataRetryCache } from "./metadataRetry.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { discardResponseBody, readResponseText } from "./responseBody.js";
 
 export interface OAuthKeyring {
@@ -265,6 +267,7 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
         const metadata = await fetchAuthorizationServerMetadata(issuer, {
           signal: AbortSignal.timeout(this.#fetchTimeoutMs),
         }).catch((cause: unknown) => {
+          if (cause instanceof ConfigurationError) throw cause;
           const retryable = cause instanceof ResponseBodyTooLargeError
             ? cause.retryable
             : !(cause instanceof OAuthError) && isTransientMetadataFailure(cause);
@@ -275,10 +278,11 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
           }
           throw error;
         });
-        if (!metadata.jwks_uri) {
+        if (metadata.jwks_uri === undefined) {
           throw new JWKSDiscoveryError(`No JSON Web Key Set available for "${issuer}"`);
         }
 
+        assertAuthorizationServerUrl(metadata.jwks_uri, "jwks_uri");
         assertSameOrigin(issuer, metadata.jwks_uri);
 
         if (started === this.#generation) {
@@ -383,7 +387,7 @@ export class JWKSOAuthKeyring implements OAuthKeyring {
         const message = `Failed to fetch JWKS from "${jwksUri}" for "${issuer}"`;
         let text: string;
         try {
-          const response = await fetch(jwksUri, { signal: AbortSignal.timeout(this.#fetchTimeoutMs) });
+          const response = await fetch(jwksUri, { signal: AbortSignal.timeout(this.#fetchTimeoutMs), redirect: "manual" });
           if (!response.ok) {
             discardResponseBody(response);
             throw new HTTPError(`${message} (HTTP ${response.status})`, response.status, undefined,

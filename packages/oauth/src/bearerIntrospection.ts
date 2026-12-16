@@ -4,7 +4,8 @@ import { ConfigurationError, HTTPError, OAuthError } from "./errors.js";
 import { isTransientMetadataFailure, MetadataRetryCache } from "./metadataRetry.js";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "./requestSignal.js";
 import { DEFAULT_DISCOVERY_TTL_MS } from "./tokenEndpoint.js";
-import { introspectToken, isUrlWithProtocol, resolveIntrospectionEndpoint } from "./tokenIntrospection.js";
+import { introspectToken, resolveIntrospectionEndpoint } from "./tokenIntrospection.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { trimTrailingSlashes } from "./trimTrailingSlashes.js";
 
 export interface BearerIntrospectionOptions {
@@ -75,9 +76,7 @@ export function configureBearerIntrospection(
   }
 
   async function resolveMetadata(issuer: string): Promise<OAuthAuthorizationServerMetadata> {
-    if (!isUrlWithProtocol(issuer, "https:")) {
-      throw new ConfigurationError("Bearer introspection requires an HTTPS issuer URL for discovery");
-    }
+    assertAuthorizationServerUrl(issuer, "Bearer introspection issuer");
     const cached = state.metadata.get(issuer);
     if (cached && Date.now() < cached.expiresAt) return cached.value;
     state.retry.check(issuer, performance.now());

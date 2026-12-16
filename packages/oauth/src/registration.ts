@@ -2,6 +2,7 @@ import { setPrinted } from "./printed.js";
 import { requestSignal } from "./requestSignal.js";
 import { fetchAuthorizationServerMetadata } from "./discovery.js";
 import { ConfigurationError, OAuthError, ResponseBodyTooLargeError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { readResponseText } from "./responseBody.js";
 
 /**
@@ -103,6 +104,7 @@ export async function registerClient(
       `Authorization server "${issuer}" does not advertise a registration_endpoint`,
     );
   }
+  assertAuthorizationServerUrl(metadata.registration_endpoint, "registration_endpoint");
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -114,6 +116,7 @@ export async function registerClient(
 
   const response = await fetch(metadata.registration_endpoint, {
     method: "POST",
+    redirect: "manual",
     headers,
     body: JSON.stringify(serializeRequest(request)),
     signal,
@@ -249,4 +252,3 @@ function normalizeScope(value: unknown): string[] | undefined {
   }
   return normalizeStringArray(value);
 }
-
