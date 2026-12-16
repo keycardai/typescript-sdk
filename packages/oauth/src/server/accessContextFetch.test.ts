@@ -266,7 +266,8 @@ describe('AccessContext.httpClient sending', () => {
     expect(server.sent[0]).toMatchObject({ url: request.url, method: 'PUT', body: 'payload' });
     expect(server.sent[0].headers.get('x-mine')).toBe('1');
     expect(server.mock.mock.calls[0][1]?.redirect).toBe('manual');
-    expect(server.mock.mock.calls[0][1]?.credentials).toBe('include');
+    expect(server.mock.mock.calls[0][0]).toBe(request);
+    expect(request.credentials).toBe('include');
   });
 
   // Each row: the tokens, the request path, and the X-API-Key value the server receives (null for none).
@@ -485,6 +486,10 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
 
   beforeAll(async () => {
     server = http.createServer((req, res) => {
+      if (req.url === '/upload') {
+        req.once('data', () => res.end('received'));
+        return;
+      }
       if (req.url?.startsWith('/r')) res.writeHead(302, { location: '/x?y=1' });
       if (req.url && ['/no-resource/x', '/no-resource/y', '/no-resource/z'].includes(req.url)) {
         authorizationByHop.push([req.url, req.headers.authorization]);
@@ -533,6 +538,21 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
       ['/no-resource/y', undefined],
       ['/no-resource/z', undefined],
     ]);
+  });
+
+  it('sends an unmatched streaming upload before the stream closes', async () => {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const request = new Request(`${origin}/upload`, {
+      method: 'POST', body: readable, duplex: 'half', signal: AbortSignal.timeout(2_000),
+    } as RequestInit);
+    const response = new AccessContext({}).fetch(request);
+    void writer.write(new TextEncoder().encode('payload')).catch(() => {});
+    try {
+      expect(await (await response).text()).toBe('received');
+    } finally {
+      await writer.close().catch(() => {});
+    }
   });
 });
 
@@ -749,6 +769,29 @@ describe('AccessContext.httpClient redirects', () => {
     const request = new Request(`${origin}/x`, { mode: 'same-origin' });
     await expect(fetch(request)).rejects.toThrow(TypeError);
     expect(server.sent.map(({ url }) => url)).toStrictEqual([`${origin}/x`]);
+  });
+
+  it.each([307, 308])('does not replay an unmatched streaming request body after a %i', async (status) => {
+    const server = fakeServer(() => redirect('/next', status));
+    const { fetch } = client({}, server);
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('payload'));
+        controller.close();
+      },
+    });
+    const request = new Request(`${API}/x`, { method: 'POST', body, duplex: 'half' } as RequestInit);
+    await expect(fetch(request)).rejects.toThrow(TypeError);
+    expect(server.sent.map(({ url, body }) => [url, body])).toStrictEqual([[`${API}/x`, 'payload']]);
+  });
+
+  it('preserves Request properties on the first unmatched request and forwards cf to the redirect', async () => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('/next') : new Response('ok'));
+    const { fetch } = client({}, server);
+    const request = Object.assign(new Request(`${API}/x`), { cf: { cacheTtl: 5 }, platformProperty: true });
+    await fetch(request);
+    expect(server.mock.mock.calls[0][0]).toBe(request);
+    expect(server.mock.mock.calls[1][1]).toMatchObject({ cf: request.cf });
   });
 
   it('row 46a: does not restore the credential after a hop without it', async () => {

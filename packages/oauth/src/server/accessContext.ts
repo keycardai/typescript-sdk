@@ -112,9 +112,10 @@ export class AccessContext {
    * from `response.url`. To follow a redirect, the client uses the first
    * `Location` header.
    *
-   * The client reads the request body into memory, so it
-   * can send the body again on a 307 or 308 redirect. An abort or timeout on
-   * the request's `signal` stops the read.
+   * The client reads a credentialed request's body into memory to replay it
+   * on a redirect. An abort or timeout on the request's `signal` stops the
+   * read. Under no resource, the client sends the first body as given and
+   * rejects a redirect that would need to replay a streaming body.
    *
    * When the base `fetch` fails on a hop with the token, the client throws
    * a `TypeError` that names only the host and has no cause, or

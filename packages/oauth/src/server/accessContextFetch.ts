@@ -55,9 +55,10 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
     const url = new URL(input instanceof Request ? input.url : String(input));
     checkPath(raw, url);
     const resource = matchResource(ctx, url);
-    const request = new Request(input, init);
-    const sendInit = resource === undefined && input instanceof Request ? {
-      ...init,
+    const unmatchedRequest = resource === undefined && input instanceof Request ? input : undefined;
+    const request = unmatchedRequest ?? new Request(input, init);
+    const sendInit = unmatchedRequest ? {
+      ...("cf" in unmatchedRequest ? { cf: unmatchedRequest.cf } : {}),
       cache: request.cache,
       credentials: request.credentials,
       integrity: request.integrity,
@@ -65,14 +66,18 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       mode: request.mode,
       referrer: request.referrer,
       referrerPolicy: request.referrerPolicy,
+      ...init,
     } : init;
-    const mode = request.redirect;
-    const signal = request.signal;
-    let method = request.method;
-    let headers = new Headers(request.headers);
+    const mode = init?.redirect ?? request.redirect;
+    const signal = unmatchedRequest && init?.signal !== undefined ? init.signal : request.signal;
+    let method = unmatchedRequest && init?.method !== undefined
+      ? new Request(url, { method: init.method }).method
+      : request.method;
+    let headers = new Headers(resource === undefined ? init?.headers ?? unmatchedRequest?.headers : request.headers);
     if (resource !== undefined) headers.delete("authorization");
-    // Read once so a 307 or 308 redirect can send it again.
-    let body = await readBody(request, signal);
+    let body = resource === undefined
+      ? init?.body ?? unmatchedRequest?.body ?? null
+      : await readBody(request, request.signal);
     let current = url;
     let credentialResource = resource;
     let placed: TokenPresentation | undefined;
@@ -92,10 +97,14 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
 
       let response: Response;
       try {
-        // The client sets method, headers, body, redirect and signal. The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
-        response = await send(sent.url.href, { ...sendInit, method, headers: sent.headers, body, redirect: "manual", signal });
+        if (resource === undefined && redirects === 0) {
+          response = await send(input, { ...init, redirect: "manual" });
+        } else {
+          // The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
+          response = await send(sent.url.href, { ...sendInit, method, headers: sent.headers, body, redirect: "manual", signal });
+        }
       } catch (error) {
-        throw credentialResource !== undefined ? sendError(signal, sent.url) : error;
+        throw credentialResource !== undefined ? sendError(request.signal, sent.url) : error;
       }
 
       const location = firstLocation(response.headers);
@@ -115,7 +124,7 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       const next = new URL(scrubbedLocation, current);
       checkPath(scrubbedLocation, next);
       const crossOrigin = urlOrigin(current.href) !== urlOrigin(next.href);
-      if (crossOrigin && request.mode === "same-origin") {
+      if (crossOrigin && (init?.mode ?? request.mode) === "same-origin") {
         throw new TypeError("fetch failed: request mode is same-origin");
       }
       if (credentialResource !== undefined && !allowRedirect(new URL(current), new URL(next))) {
@@ -130,6 +139,9 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
         method = "GET";
         body = null;
         for (const name of BODY_HEADERS) headers.delete(name);
+      }
+      if (resource === undefined && body && typeof body === "object" && Symbol.asyncIterator in body) {
+        throw new TypeError("fetch failed: cannot replay a streaming request body");
       }
       if (crossOrigin) {
         headers.delete("proxy-authorization");
