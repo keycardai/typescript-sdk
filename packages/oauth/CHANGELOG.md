@@ -1,3 +1,6 @@
+## 0.46.2-keycardai-oauth (2026-12-16)
+- fix(oauth): require HTTPS or loopback HTTP for authorization-server URLs (#562)
+
 ## 0.46.1-keycardai-oauth (2026-12-15)
 - fix(oauth): require HTTPS issuers for token revocation (#552)
 
