@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AccessContext } from './accessContext.js';
@@ -553,6 +554,19 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
     } finally {
       await writer.close().catch(() => {});
     }
+  });
+
+  it('checks the final unmatched redirect response against the strongest integrity digest', async () => {
+    const sha256 = createHash('sha256').update('ok').digest('base64');
+    const sha512 = createHash('sha512').update('ok').digest('base64');
+    const wrongSha512 = createHash('sha512').update('not ok').digest('base64');
+    const fetch = new AccessContext({}).fetch;
+    const input = `${origin}/r`;
+    const response = await fetch(new Request(input, { integrity: `sha512-${sha512}` }));
+    expect(response.redirected).toBe(true);
+    expect(await response.text()).toBe('ok');
+    await expect(fetch(input, { integrity: `sha256-${sha256} sha512-${wrongSha512}` }))
+      .rejects.toThrow('integrity mismatch');
   });
 });
 

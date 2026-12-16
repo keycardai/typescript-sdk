@@ -69,6 +69,8 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       ...init,
     } : init;
     const mode = init?.redirect ?? request.redirect;
+    const integrity = resource === undefined ? init?.integrity ?? request.integrity : "";
+    const integrityOverride = integrity ? { integrity: "" } : undefined;
     const signal = unmatchedRequest && init?.signal !== undefined ? init.signal : request.signal;
     let method = unmatchedRequest && init?.method !== undefined
       ? new Request(url, { method: init.method }).method
@@ -98,10 +100,10 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       let response: Response;
       try {
         if (resource === undefined && redirects === 0) {
-          response = await send(input, { ...init, redirect: "manual" });
+          response = await send(input, { ...init, ...integrityOverride, redirect: "manual" });
         } else {
           // The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
-          response = await send(sent.url.href, { ...sendInit, method, headers: sent.headers, body, redirect: "manual", signal });
+          response = await send(sent.url.href, { ...sendInit, ...integrityOverride, method, headers: sent.headers, body, redirect: "manual", signal });
         }
       } catch (error) {
         throw credentialResource !== undefined ? sendError(request.signal, sent.url) : error;
@@ -111,6 +113,10 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       const scrubbedLocation = placed && location !== null ? withoutQueryRef(placed, location) : location;
       if (scrubbedLocation === null || !REDIRECT_STATUSES.has(response.status) || mode === "manual") {
         if (placed) return withURL(response, withoutQuery(placed, sent.url), redirects > 0, scrubbedLocation);
+        if (integrity) {
+          await verifyIntegrity(response, integrity);
+          signal?.throwIfAborted();
+        }
         return redirects === 0 ? response : setURL(response, sent.url.href, true);
       }
       await response.body?.cancel();
@@ -388,6 +394,33 @@ async function readBody(request: Request, signal: AbortSignal): Promise<ArrayBuf
 function firstLocation(headers: Headers): string | null {
   const value = headers.get("location");
   return value === null ? null : value.split(", ", 1)[0];
+}
+
+/** Verifies the final response using the strongest supported SRI algorithm in the metadata. */
+async function verifyIntegrity(response: Response, metadata: string): Promise<void> {
+  let strength = 0;
+  let hashes: string[] = [];
+  for (const entry of metadata.split(/[\t\n\f\r ]+/)) {
+    const match = /^sha(256|384|512)-([^?]*)/.exec(entry);
+    if (!match) continue;
+    const bits = Number(match[1]);
+    if (bits < strength) continue;
+    if (bits > strength) {
+      strength = bits;
+      hashes = [];
+    }
+    hashes.push(match[2].replace(/-/g, "+").replace(/_/g, "/").replace(/={1,2}$/, ""));
+  }
+  if (!strength) return;
+  if (response.type === "opaque" || response.type === "opaqueredirect" || response.type === "error") {
+    throw new TypeError("fetch failed: response cannot be checked for integrity");
+  }
+  const bytes = await response.clone().arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest(`SHA-${strength}`, bytes));
+  const actual = btoa(String.fromCharCode(...digest)).replace(/=+$/, "");
+  if (!hashes.includes(actual)) {
+    throw new TypeError("fetch failed: integrity mismatch");
+  }
 }
 
 /**
