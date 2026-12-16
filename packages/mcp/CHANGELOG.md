@@ -1,3 +1,5 @@
+## 2.4.2-keycardai-mcp (2026-12-16)
+
 ## 2.4.1-keycardai-mcp (2026-12-15)
 
 ## 2.4.0-keycardai-mcp (2026-12-10)
