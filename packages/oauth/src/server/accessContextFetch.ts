@@ -55,48 +55,54 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
     const url = new URL(input instanceof Request ? input.url : String(input));
     checkPath(raw, url);
     const resource = matchResource(ctx, url);
-    if (resource === undefined) {
-      return send(input, init);
-    }
-
     const request = new Request(input, init);
+    const sendInit = resource === undefined && input instanceof Request ? {
+      ...init,
+      cache: request.cache,
+      credentials: request.credentials,
+      integrity: request.integrity,
+      keepalive: request.keepalive,
+      mode: request.mode,
+      referrer: request.referrer,
+      referrerPolicy: request.referrerPolicy,
+    } : init;
     const mode = request.redirect;
     const signal = request.signal;
     let method = request.method;
     let headers = new Headers(request.headers);
-    // The credential replaces the caller's Authorization header. Hops that lose the credential do not get it back.
-    headers.delete("authorization");
+    if (resource !== undefined) headers.delete("authorization");
     // Read once so a 307 or 308 redirect can send it again.
     let body = await readBody(request, signal);
     let current = url;
-    let withCredential = true;
+    let credentialResource = resource;
     let placed: TokenPresentation | undefined;
     let tokenType = "";
 
     for (let redirects = 0; ; redirects++) {
       let sent: { url: URL; headers: Headers };
-      if (withCredential) {
-        const token = ctx.access(resource);
+      if (credentialResource !== undefined) {
+        const token = ctx.access(credentialResource);
         tokenType = typeof token.tokenType === "string" ? placementTokenType(token.tokenType) : "";
-        checkOrigin(resource, tokenType);
+        checkOrigin(credentialResource, tokenType);
         placed = tokenPresentation(token, presentationOptions);
         sent = applyPresentation(placed, current, headers);
       } else {
-        sent = removePresentation(placed!, current, headers);
+        sent = placed ? removePresentation(placed, current, headers) : { url: current, headers };
       }
 
       let response: Response;
       try {
         // The client sets method, headers, body, redirect and signal. The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
-        response = await send(sent.url.href, { ...init, method, headers: sent.headers, body, redirect: "manual", signal });
+        response = await send(sent.url.href, { ...sendInit, method, headers: sent.headers, body, redirect: "manual", signal });
       } catch (error) {
-        throw withCredential ? sendError(signal, sent.url) : error;
+        throw credentialResource !== undefined ? sendError(signal, sent.url) : error;
       }
 
       const location = firstLocation(response.headers);
-      const scrubbedLocation = location === null ? null : withoutQueryRef(placed!, location);
+      const scrubbedLocation = placed && location !== null ? withoutQueryRef(placed, location) : location;
       if (scrubbedLocation === null || !REDIRECT_STATUSES.has(response.status) || mode === "manual") {
-        return withURL(response, withoutQuery(placed!, sent.url), redirects > 0, scrubbedLocation);
+        if (placed) return withURL(response, withoutQuery(placed, sent.url), redirects > 0, scrubbedLocation);
+        return redirects === 0 ? response : setURL(response, sent.url.href, true);
       }
       await response.body?.cancel();
       if (mode === "error") {
@@ -108,26 +114,28 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
 
       const next = new URL(scrubbedLocation, current);
       checkPath(scrubbedLocation, next);
-      if (withCredential && !allowRedirect(new URL(current), new URL(next))) {
+      if (credentialResource !== undefined && !allowRedirect(new URL(current), new URL(next))) {
         throw new CredentialPlacementError("redirect_refused", `redirect to host "${next.host}" refused`, tokenType);
       }
 
       // The Fetch standard's method and header changes for a redirect.
+      headers = new Headers(headers);
+      headers.delete("authorization");
       if (((response.status === 301 || response.status === 302) && method === "POST") ||
           (response.status === 303 && method !== "GET" && method !== "HEAD")) {
         method = "GET";
         body = null;
-        headers = new Headers(headers);
         for (const name of BODY_HEADERS) headers.delete(name);
       }
       if (urlOrigin(current.href) !== urlOrigin(next.href)) {
-        headers = new Headers(headers);
         headers.delete("proxy-authorization");
         headers.delete("cookie");
       }
 
       // A hop gets the credential only while every hop so far stays under the original resource.
-      withCredential = withCredential && matchResource(ctx, next) === resource;
+      if (credentialResource !== undefined && matchResource(ctx, next) !== credentialResource) {
+        credentialResource = undefined;
+      }
       current = next;
     }
   };

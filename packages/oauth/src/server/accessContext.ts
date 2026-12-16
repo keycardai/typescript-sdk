@@ -100,18 +100,19 @@ export class AccessContext {
    *
    * A request gets a token when it goes to an `https` or `http` resource's
    * origin and its path falls under the resource's path. The longest path
-   * wins. Every other request goes to the base `fetch` unchanged. The client
-   * reads the token with `access(resource)` at send time and throws its
-   * errors.
+   * wins. A first request under no resource is sent unchanged except for
+   * setting the base `fetch` to manual redirect mode. The client reads the
+   * token with `access(resource)` at send time and throws its errors.
    *
    * The client follows redirects itself. A hop keeps the token only while
-   * every hop stays under the original resource. The client calls
+   * every hop stays under the original resource. A redirect hop without
+   * the token has no Authorization header. The client calls
    * `allowRedirect` before each hop of a request with the token, and removes
    * placed query parameters from the `Location` header of every response and
-   * from `response.url`. When a response has more than one `Location` header,
-   * the client keeps the first.
+   * from `response.url`. To follow a redirect, the client uses the first
+   * `Location` header.
    *
-   * The client reads the body of a request with the token into memory, so it
+   * The client reads the request body into memory, so it
    * can send the body again on a 307 or 308 redirect. An abort or timeout on
    * the request's `signal` stops the read.
    *

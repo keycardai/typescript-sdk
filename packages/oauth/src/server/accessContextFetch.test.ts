@@ -9,8 +9,8 @@ import type { TokenResponse } from '../tokenExchange.js';
 
 // The "Sending requests" rows of the AccessContext spec,
 // specs/delegated-access/access-context.md in keycard-sdk-spec. A case for a
-// spec row starts its title with the row. Every request goes to a fake base
-// fetch. Nothing reaches the network.
+// spec row starts its title with the row. Tests use a fake base fetch or a
+// loopback server.
 
 const API = 'https://api.example';
 
@@ -228,7 +228,8 @@ describe('AccessContext.httpClient sending', () => {
     const { fetch } = client({ 'api.example': bearer, 'urn:example:api': bearer }, server);
     const init = { headers: { 'X-Mine': '1' } };
     await fetch(`${API}/x`, init);
-    expect(server.mock).toHaveBeenCalledWith(`${API}/x`, init);
+    expect(server.mock).toHaveBeenCalledWith(`${API}/x`, expect.objectContaining({ redirect: 'manual' }));
+    expect(server.sent[0].headers.get('x-mine')).toBe('1');
     expect(server.sent[0].headers.has('authorization')).toBe(false);
   });
 
@@ -252,9 +253,20 @@ describe('AccessContext.httpClient sending', () => {
   it('row 32: sends a request to another origin unchanged', async () => {
     const server = fakeServer();
     const { fetch } = client({ [API]: headerKey() }, server);
-    await fetch('https://other.example/x', { headers: { Authorization: 'Bearer app' } });
+    const request = new Request('https://other.example/x', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer app', 'X-Mine': '1' },
+      body: 'payload',
+      credentials: 'include',
+    });
+    await fetch(request);
     expect(server.sent[0].headers.get('authorization')).toBe('Bearer app');
     expect(server.sent[0].headers.has('x-api-key')).toBe(false);
+    expect(server.sent).toHaveLength(1);
+    expect(server.sent[0]).toMatchObject({ url: request.url, method: 'PUT', body: 'payload' });
+    expect(server.sent[0].headers.get('x-mine')).toBe('1');
+    expect(server.mock.mock.calls[0][1]?.redirect).toBe('manual');
+    expect(server.mock.mock.calls[0][1]?.credentials).toBe('include');
   });
 
   // Each row: the tokens, the request path, and the X-API-Key value the server receives (null for none).
@@ -469,10 +481,16 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
   // from there, so this needs a real fetch and server.
   let server: http.Server;
   let origin: string;
+  const authorizationByHop: Array<[string, string | undefined]> = [];
 
   beforeAll(async () => {
     server = http.createServer((req, res) => {
       if (req.url?.startsWith('/r')) res.writeHead(302, { location: '/x?y=1' });
+      if (req.url && ['/no-resource/x', '/no-resource/y', '/no-resource/z'].includes(req.url)) {
+        authorizationByHop.push([req.url, req.headers.authorization]);
+        if (req.url === '/no-resource/x') res.writeHead(302, { location: '/no-resource/y' });
+        if (req.url === '/no-resource/y') res.writeHead(302, { location: '/no-resource/z' });
+      }
       res.end('ok');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -501,6 +519,20 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
       expect(await response.clone().text()).toBe('ok');
     },
   );
+
+  it('row 46d: keeps caller Authorization on the first no-resource request and removes it from every redirect hop', async () => {
+    const ctx = new AccessContext({ [API]: headerKey() });
+    const response = await ctx.fetch(`${origin}/no-resource/x`, {
+      headers: [['Authorization', 'Bearer app'], ['aUtHoRiZaTiOn', 'Bearer second']],
+    });
+    expect(await response.text()).toBe('ok');
+    expect([response.url, response.redirected]).toEqual([`${origin}/no-resource/z`, true]);
+    expect(authorizationByHop).toStrictEqual([
+      ['/no-resource/x', 'Bearer app, Bearer second'],
+      ['/no-resource/y', undefined],
+      ['/no-resource/z', undefined],
+    ]);
+  });
 });
 
 describe('AccessContext.httpClient paths', () => {
@@ -700,17 +732,10 @@ describe('AccessContext.httpClient redirects', () => {
   });
 
   it('row 46: a request without a credential follows its redirect into a resource without the credential', async () => {
-    // The client passes the request to the base fetch unchanged. This base
-    // fetch follows redirects, as globalThis.fetch does.
     const server = fakeServer((url) => (url.origin === 'https://other.example' ? redirect(`${API}/x`) : new Response('ok')));
-    const following = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const response = await server.fetch(input, init);
-      const location = response.headers.get('location');
-      return location === null ? response : server.fetch(location, init);
-    };
-    const ctx = new AccessContext({ [API]: headerKey() });
-    await ctx.httpClient({ fetch: following })('https://other.example/x');
-    expect(server.mock).toHaveBeenNthCalledWith(1, 'https://other.example/x', undefined);
+    const { fetch } = client({ [API]: headerKey() }, server);
+    await fetch('https://other.example/x');
+    expect(server.mock).toHaveBeenNthCalledWith(1, 'https://other.example/x', expect.objectContaining({ redirect: 'manual' }));
     expect(server.sent.map(summary)).toStrictEqual([
       { url: 'https://other.example/x', authorization: null, apiKey: null, cookie: null },
       { url: `${API}/x`, authorization: null, apiKey: null, cookie: null },
