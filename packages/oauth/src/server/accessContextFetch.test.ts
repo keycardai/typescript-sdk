@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { AccessContext } from './accessContext.js';
 import { hasDotSegment, normalizePath, type AccessContextFetchOptions } from './accessContextFetch.js';
 import { defaultAllowRedirect } from '../credentialPlacement.js';
@@ -827,6 +828,25 @@ describe('AccessContext.httpClient redirects', () => {
       [`${API}/next`, 'virtual.example'],
       ['https://elsewhere.example/y', null],
     ]);
+  });
+
+  it('disposes Node-readable redirect bodies and uses the custom final response clone', async () => {
+    const body = Readable.from(['redirect']);
+    const first = { status: 302, headers: new Headers({ location: '/next' }), body };
+    const final = {
+      status: 200,
+      headers: new Headers(),
+      async text() { return 'ok'; },
+      clone() { return { ...final }; },
+    };
+    const fetch = new AccessContext({}).httpClient({
+      fetch: async (input) => (String(input).endsWith('/x') ? first : final) as unknown as Response,
+    });
+    const response = await fetch(`${API}/x`);
+    expect(body.destroyed).toBe(true);
+    for (const result of [response, response.clone(), response.clone().clone()]) {
+      expect([result.url, result.redirected, await result.text()]).toEqual([`${API}/next`, true, 'ok']);
+    }
   });
 
   it('row 46a: does not restore the credential after a hop without it', async () => {

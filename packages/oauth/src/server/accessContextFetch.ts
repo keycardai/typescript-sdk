@@ -119,7 +119,9 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
         }
         return redirects === 0 ? response : setURL(response, sent.url.href, true);
       }
-      await response.body?.cancel();
+      const responseBody = response.body as ReadableStream | { destroy(): void } | null;
+      if (responseBody && "cancel" in responseBody) await responseBody.cancel();
+      else responseBody?.destroy();
       if (mode === "error") {
         throw new TypeError("fetch failed: redirect mode is error");
       }
@@ -440,10 +442,11 @@ function withURL(response: Response, url: URL, redirected: boolean, location: st
 }
 
 function setURL(response: Response, href: string, redirected: boolean): Response {
+  const clone = response.clone.bind(response);
   return Object.defineProperties(response, {
     url: { value: href, configurable: true },
     redirected: { value: redirected, configurable: true },
-    clone: { value: () => setURL(Response.prototype.clone.call(response), href, redirected), configurable: true },
+    clone: { value: () => setURL(clone(), href, redirected), configurable: true },
   });
 }
 
