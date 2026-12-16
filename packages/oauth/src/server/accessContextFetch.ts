@@ -144,6 +144,7 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
         throw new TypeError("fetch failed: cannot replay a streaming request body");
       }
       if (crossOrigin) {
+        headers.delete("host");
         headers.delete("proxy-authorization");
         headers.delete("cookie");
       }

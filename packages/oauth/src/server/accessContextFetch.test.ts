@@ -803,6 +803,18 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.mock.mock.calls[1][1]).toMatchObject({ cf: request.cf });
   });
 
+  it('drops a caller Host header only when an unmatched redirect changes origin', async () => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('/next') : n === 1
+      ? redirect('https://elsewhere.example/y') : new Response('ok'));
+    const { fetch } = client({}, server);
+    await fetch(`${API}/x`, { headers: { Host: 'virtual.example' } });
+    expect(server.sent.map(({ url, headers }) => [url, headers.get('host')])).toStrictEqual([
+      [`${API}/x`, 'virtual.example'],
+      [`${API}/next`, 'virtual.example'],
+      ['https://elsewhere.example/y', null],
+    ]);
+  });
+
   it('row 46a: does not restore the credential after a hop without it', async () => {
     const server = fakeServer((url) =>
       url.pathname === '/a/1' ? redirect('/public') : url.pathname === '/public' ? redirect('/a/admin') : new Response('ok'),
