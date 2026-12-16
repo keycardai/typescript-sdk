@@ -118,7 +118,7 @@ function isDeterministicDiscoveryFailure(cause: unknown): boolean {
     return !cause.retryable;
   }
   if (cause instanceof HTTPError) {
-    return cause.status !== undefined && cause.status >= 400 && cause.status < 500 && cause.status !== 429;
+    return cause.status !== undefined && !isTransientMetadataFailure(cause);
   }
   return cause instanceof OAuthError || !isTransientMetadataFailure(cause);
 }

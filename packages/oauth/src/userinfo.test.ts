@@ -104,6 +104,8 @@ describe('fetchUserInfo', () => {
       .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(InvalidTokenError);
+    expect((error as InvalidTokenError).status).toBe(401);
+    expect((error as InvalidTokenError).retryable).toBe(false);
     expect(error).toMatchObject({ errorCode: 'invalid_token' });
   });
 
