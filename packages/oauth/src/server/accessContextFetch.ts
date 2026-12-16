@@ -55,50 +55,74 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
     const url = new URL(input instanceof Request ? input.url : String(input));
     checkPath(raw, url);
     const resource = matchResource(ctx, url);
-    if (resource === undefined) {
-      return send(input, init);
-    }
-
-    const request = new Request(input, init);
-    const mode = request.redirect;
-    const signal = request.signal;
-    let method = request.method;
-    let headers = new Headers(request.headers);
-    // The credential replaces the caller's Authorization header. Hops that lose the credential do not get it back.
-    headers.delete("authorization");
-    // Read once so a 307 or 308 redirect can send it again.
-    let body = await readBody(request, signal);
+    const unmatchedRequest = resource === undefined && input instanceof Request ? input : undefined;
+    const request = unmatchedRequest ?? new Request(input, init);
+    const sendInit = unmatchedRequest ? {
+      ...("cf" in unmatchedRequest ? { cf: unmatchedRequest.cf } : {}),
+      cache: request.cache,
+      credentials: request.credentials,
+      integrity: request.integrity,
+      keepalive: request.keepalive,
+      mode: request.mode,
+      referrer: request.referrer,
+      referrerPolicy: request.referrerPolicy,
+      ...init,
+    } : init;
+    const mode = init?.redirect ?? request.redirect;
+    const integrity = resource === undefined ? init?.integrity ?? request.integrity : "";
+    const integrityOverride = integrity ? { integrity: "" } : undefined;
+    const signal = unmatchedRequest && init?.signal !== undefined ? init.signal : request.signal;
+    let method = unmatchedRequest && init?.method !== undefined
+      ? new Request(url, { method: init.method }).method
+      : request.method;
+    let headers = new Headers(resource === undefined ? init?.headers ?? unmatchedRequest?.headers : request.headers);
+    if (resource !== undefined) headers.delete("authorization");
+    const byteBody = resource === undefined ? snapshotByteBody(init?.body) : undefined;
+    let body = resource === undefined
+      ? byteBody ?? init?.body ?? unmatchedRequest?.body ?? null
+      : await readBody(request, request.signal);
     let current = url;
-    let withCredential = true;
+    let credentialResource = resource;
     let placed: TokenPresentation | undefined;
     let tokenType = "";
 
     for (let redirects = 0; ; redirects++) {
       let sent: { url: URL; headers: Headers };
-      if (withCredential) {
-        const token = ctx.access(resource);
+      if (credentialResource !== undefined) {
+        const token = ctx.access(credentialResource);
         tokenType = typeof token.tokenType === "string" ? placementTokenType(token.tokenType) : "";
-        checkOrigin(resource, tokenType);
+        checkOrigin(credentialResource, tokenType);
         placed = tokenPresentation(token, presentationOptions);
         sent = applyPresentation(placed, current, headers);
       } else {
-        sent = removePresentation(placed!, current, headers);
+        sent = placed ? removePresentation(placed, current, headers) : { url: current, headers };
       }
 
       let response: Response;
       try {
-        // The client sets method, headers, body, redirect and signal. The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
-        response = await send(sent.url.href, { ...init, method, headers: sent.headers, body, redirect: "manual", signal });
+        if (resource === undefined && redirects === 0) {
+          response = await send(input, { ...init, ...(byteBody ? { body: byteBody } : {}), ...integrityOverride, redirect: "manual" });
+        } else {
+          // The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
+          response = await send(sent.url.href, { ...sendInit, ...integrityOverride, method, headers: sent.headers, body, redirect: "manual", signal });
+        }
       } catch (error) {
-        throw withCredential ? sendError(signal, sent.url) : error;
+        throw credentialResource !== undefined ? sendError(request.signal, sent.url) : error;
       }
 
       const location = firstLocation(response.headers);
-      const scrubbedLocation = location === null ? null : withoutQueryRef(placed!, location);
+      const scrubbedLocation = placed && location !== null ? withoutQueryRef(placed, location) : location;
       if (scrubbedLocation === null || !REDIRECT_STATUSES.has(response.status) || mode === "manual") {
-        return withURL(response, withoutQuery(placed!, sent.url), redirects > 0, scrubbedLocation);
+        if (placed) return withURL(response, withoutQuery(placed, sent.url), redirects > 0, scrubbedLocation);
+        if (integrity) {
+          await verifyIntegrity(response, integrity);
+          signal?.throwIfAborted();
+        }
+        return redirects === 0 ? response : setURL(response, sent.url.href, true);
       }
-      await response.body?.cancel();
+      const responseBody = response.body as ReadableStream | { destroy(): void } | null;
+      if (responseBody && "cancel" in responseBody) await responseBody.cancel();
+      else responseBody?.destroy();
       if (mode === "error") {
         throw new TypeError("fetch failed: redirect mode is error");
       }
@@ -108,29 +132,47 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
 
       const next = new URL(scrubbedLocation, current);
       checkPath(scrubbedLocation, next);
-      if (withCredential && !allowRedirect(new URL(current), new URL(next))) {
+      const crossOrigin = urlOrigin(current.href) !== urlOrigin(next.href);
+      if (credentialResource !== undefined && !allowRedirect(new URL(current), new URL(next))) {
         throw new CredentialPlacementError("redirect_refused", `redirect to host "${next.host}" refused`, tokenType);
+      }
+      if (crossOrigin && (init?.mode ?? request.mode) === "same-origin") {
+        throw new TypeError("fetch failed: request mode is same-origin");
       }
 
       // The Fetch standard's method and header changes for a redirect.
+      headers = new Headers(headers);
+      headers.delete("authorization");
       if (((response.status === 301 || response.status === 302) && method === "POST") ||
           (response.status === 303 && method !== "GET" && method !== "HEAD")) {
         method = "GET";
         body = null;
-        headers = new Headers(headers);
         for (const name of BODY_HEADERS) headers.delete(name);
       }
-      if (urlOrigin(current.href) !== urlOrigin(next.href)) {
-        headers = new Headers(headers);
+      if (resource === undefined && body && typeof body === "object" && Symbol.asyncIterator in body) {
+        throw new TypeError("fetch failed: cannot replay a streaming request body");
+      }
+      if (crossOrigin) {
+        headers.delete("host");
         headers.delete("proxy-authorization");
         headers.delete("cookie");
       }
 
       // A hop gets the credential only while every hop so far stays under the original resource.
-      withCredential = withCredential && matchResource(ctx, next) === resource;
+      if (credentialResource !== undefined && matchResource(ctx, next) !== credentialResource) {
+        credentialResource = undefined;
+      }
       current = next;
     }
   };
+}
+
+function snapshotByteBody(body: BodyInit | null | undefined): ArrayBuffer | undefined {
+  if (ArrayBuffer.isView(body)) {
+    return new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice().buffer;
+  }
+  if (body instanceof ArrayBuffer) return body.slice(0);
+  return undefined;
 }
 
 function throwGlobalError(ctx: AccessContext): void {
@@ -365,6 +407,34 @@ function firstLocation(headers: Headers): string | null {
   return value === null ? null : value.split(", ", 1)[0];
 }
 
+/** Verifies the final response using the strongest supported SRI algorithm in the metadata. */
+async function verifyIntegrity(response: Response, metadata: string): Promise<void> {
+  let strength = 0;
+  let hashes: string[] = [];
+  for (const entry of metadata.split(/[\t\n\f\r ]+/)) {
+    const match = /^sha(256|384|512)-([^?]*)/i.exec(entry);
+    if (!match) continue;
+    const bits = Number(match[1]);
+    if (bits < strength) continue;
+    if (bits > strength) {
+      strength = bits;
+      hashes = [];
+    }
+    hashes.push(match[2].replace(/-/g, "+").replace(/_/g, "/").replace(/={1,2}$/, ""));
+  }
+  if (!strength) return;
+  if (response.type === "opaque" || response.type === "opaqueredirect" || response.type === "error") {
+    throw new TypeError("fetch failed: response cannot be checked for integrity");
+  }
+  const bytes = await response.clone().arrayBuffer();
+  const subtle = globalThis.crypto?.subtle ?? (await import("node:crypto")).webcrypto.subtle;
+  const digest = new Uint8Array(await subtle.digest(`SHA-${strength}`, bytes));
+  const actual = btoa(String.fromCharCode(...digest)).replace(/=+$/, "");
+  if (!hashes.includes(actual)) {
+    throw new TypeError("fetch failed: integrity mismatch");
+  }
+}
+
 /**
  * Returns a copy of `response` whose `url` is `url`, which has no placed query
  * parameter. The copy is a new `Response`, so the URL it holds internally,
@@ -382,10 +452,11 @@ function withURL(response: Response, url: URL, redirected: boolean, location: st
 }
 
 function setURL(response: Response, href: string, redirected: boolean): Response {
+  const clone = response.clone.bind(response);
   return Object.defineProperties(response, {
     url: { value: href, configurable: true },
     redirected: { value: redirected, configurable: true },
-    clone: { value: () => setURL(Response.prototype.clone.call(response), href, redirected), configurable: true },
+    clone: { value: () => setURL(clone(), href, redirected), configurable: true },
   });
 }
 
