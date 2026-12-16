@@ -860,6 +860,44 @@ describe('device authorization grant', () => {
       expect(calls).toHaveLength(2);
     });
 
+    it.each(['authorization_pending', 'slow_down'])(
+      'base row 12c: stops after one poll on HTTP 302 with %s body without reading the body or following the redirect',
+      async (code) => {
+        const clock = new FakeClock();
+        let bodyRead = false;
+        const encoded = new TextEncoder().encode(JSON.stringify({ error: code }));
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              bodyRead = true;
+              controller.enqueue(encoded);
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        const redirect = new Response(stream, {
+          status: 302,
+          headers: { Location: 'https://other.example.com/token', 'Content-Type': 'application/json' },
+        });
+        const calls = mockFetch({ polls: [() => redirect, token] });
+
+        const error = await waitForDeviceToken(ISSUER, {
+          clientId: 'c',
+          authorization: authorization(),
+          metadata: METADATA,
+          clock,
+        }).catch((e) => e);
+
+        expect(error).toBeInstanceOf(DeviceGrantError);
+        expect(error).toMatchObject({ errorCode: 'invalid_response', status: 302, retryable: false });
+        expect(bodyRead).toBe(false);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.url).toBe(TOKEN_ENDPOINT);
+        expect(calls[0]!.init?.redirect).toBe('manual');
+      },
+    );
+
     // expiresAt is 12 seconds after the start.
     it.each([
       { name: 'authorization_pending', polls: [pending, pending, token], calls: 2, waits: [5000, 5000] },

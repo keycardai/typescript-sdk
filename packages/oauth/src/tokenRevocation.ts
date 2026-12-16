@@ -5,7 +5,7 @@ import { ConfigurationError, HTTPError, OAuthError, TokenRevocationHTTPError } f
 import { assertAuthorizationServerUrl } from "./origin.js";
 import { requestSignal } from "./requestSignal.js";
 import { discardResponseBody, readResponseText } from "./responseBody.js";
-import { parseOAuthError } from "./tokenEndpointError.js";
+import { isRedirectStatus, parseOAuthError } from "./tokenEndpointError.js";
 
 export interface RevokeTokenOptions {
   clientId?: string;
@@ -84,6 +84,15 @@ export async function revokeToken(
     if (response.status === 200) {
       discardResponseBody(response);
       return;
+    }
+    if (isRedirectStatus(response.status)) {
+      discardResponseBody(response);
+      throw new HTTPError(
+        `Token revocation failed (HTTP ${response.status})`,
+        response.status,
+        undefined,
+        response.headers?.get("Retry-After") ?? undefined,
+      );
     }
     const error = parseOAuthError(await readResponseText(response), response.status);
     throw error ?? new HTTPError(
