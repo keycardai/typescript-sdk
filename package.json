@@ -16,7 +16,9 @@
       "@opentelemetry/core@<2.8.0": "^2.8.0",
       "cross-spawn@<7.1.0": "^7.1.2",
       "glob@<14.0.6": "^14.0.6",
-      "minimatch@<11.0.1": "^11.0.1"
+      "minimatch@<11.0.1": "^11.0.1",
+      "semver@>=6.0.0 <6.3.2": "^6.3.2",
+      "semver@>=7.0.0 <7.8.6": "^7.8.6"
     }
   },
   "packageManager": "pnpm@9.15.0+sha512.76e2379760a4328ec4415815bcd6628dee727af3779aaa4c914e3944156c4299921a89f976381ee107d41f12cfa4b66681ca9c718f0668fa0831ed4c6d8ba56c",
