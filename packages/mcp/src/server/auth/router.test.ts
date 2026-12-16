@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { ConfigurationError } from '@keycardai/oauth/errors';
 import { mcpAuthMetadataRouter, InferredAuthMetadataOptions, getOAuthProtectedResourceMetadataUrl } from './router.js';
 import express from 'express';
 import supertest from 'supertest';
@@ -10,6 +11,32 @@ describe('MCP Auth Metadata Router', () => {
   };
 
   describe('Router creation', () => {
+    it('base row 12: the proxy rejects a non-loopback HTTP issuer', () => {
+      const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+      try {
+        expect(() => mcpAuthMetadataRouter({
+          oauthMetadata: { issuer: 'http://zone.example.com' },
+        })).toThrow(ConfigurationError);
+        expect(fetch).not.toHaveBeenCalled();
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+
+    it('base row 12b: the proxy fetches AS metadata from loopback HTTP', async () => {
+      const issuer = 'http://localhost:8080';
+      const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ issuer }));
+      try {
+        const app = express();
+        app.use(mcpAuthMetadataRouter({ oauthMetadata: { issuer } }));
+        await supertest(app).get('/.well-known/oauth-authorization-server').expect(200, { issuer });
+        expect(fetch).toHaveBeenCalledWith(issuer + '/.well-known/oauth-authorization-server', {
+          signal: expect.any(AbortSignal), redirect: 'manual',
+        });
+      } finally {
+        fetch.mockRestore();
+      }
+    });
     it('rejects resource zone keys that are not DNS labels', () => {
       expect(() => mcpAuthMetadataRouter({
         oauthMetadata: mockOAuthMetadata, resourceIdentifiersByZone: { z_abc123: 'https://api.example.com/mcp' },
@@ -290,7 +317,9 @@ describe('MCP Auth Metadata Router', () => {
         .get('/.well-known/oauth-authorization-server')
         .set('Host', 'api.example.com');
 
-      expect(global.fetch).toHaveBeenCalledWith('https://auth.example.com/.well-known/oauth-authorization-server', { signal: expect.any(AbortSignal) });
+      expect(global.fetch).toHaveBeenCalledWith('https://auth.example.com/.well-known/oauth-authorization-server', {
+        signal: expect.any(AbortSignal), redirect: 'manual',
+      });
       expect(response.status).toBe(200);
       expect(response.body).toStrictEqual({
         issuer: 'https://auth.example.com',
