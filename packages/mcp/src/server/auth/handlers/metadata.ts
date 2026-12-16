@@ -1,4 +1,5 @@
 import express, { RequestHandler } from "express";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import type { InferredOAuthProtectedResourceMetadata, OAuthProtectedResourceMetadata } from "../../../shared/auth.js";
 import cors from 'cors';
 
@@ -42,6 +43,11 @@ export function authorizationServerMetadataHandler(
 ): RequestHandler {
   const router = express.Router();
   const timeoutMs = options.timeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS;
+  if (options.zoneIssuers) {
+    for (const value of options.zoneIssuers.values()) assertProxyIssuer(value);
+  } else if (issuer) {
+    assertProxyIssuer(issuer);
+  }
 
   if (options.zoneIssuers) {
     const issuers = options.zoneIssuers;
@@ -56,6 +62,7 @@ export function authorizationServerMetadataHandler(
     try {
       resp = await fetch(selectedIssuer + '/.well-known/oauth-authorization-server', {
         signal: AbortSignal.timeout(timeoutMs),
+        redirect: "manual",
       });
     } catch {
       res.status(502).json({ error: "Failed to fetch AS metadata from issuer" });
@@ -75,4 +82,17 @@ export function authorizationServerMetadataHandler(
   });
 
   return router;
+}
+
+function assertProxyIssuer(issuer: string): void {
+  let url: URL;
+  try {
+    url = new URL(issuer);
+  } catch {
+    throw new ConfigurationError("Authorization server issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host");
+  }
+  const { protocol, hostname } = url;
+  if (protocol === "https:" ||
+    (protocol === "http:" && (hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname)))) return;
+  throw new ConfigurationError("Authorization server issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host");
 }

@@ -2,6 +2,7 @@ import { omitWhenPrinted } from "./printed.js";
 import { requestSignal } from "./requestSignal.js";
 import { requireClientAuthentication, type ApplicationCredential, type ClientAuthenticator } from "./credentials.js";
 import { assertMetadataIssuer, fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import {
   ConfigurationError,
   DeviceGrantError,
@@ -194,9 +195,9 @@ export class DeviceAuthorizationClient {
  * Throws `ConfigurationError` before any request when the client options
  * are not exactly one of `credential` and `clientId`, when the credential
  * has no `clientAuthentication`, when `metadata` names a different issuer,
- * or when `metadata` is not set and `issuer` is not an http or https URL. Throws `ConfigurationError` before the
+ * or when `issuer` fails the authorization server URL rule. Throws `ConfigurationError` before the
  * device authorization request when the metadata has no
- * `device_authorization_endpoint` or it is not an http or https URL. An error
+ * `device_authorization_endpoint` or it fails the authorization server URL rule. An error
  * from the credential's `clientAuthentication` is thrown as is. Every other
  * failure throws `DeviceGrantError`, including a failed discovery request.
  * A response that is missing a required
@@ -241,9 +242,9 @@ export async function requestDeviceAuthorization(
  *
  * Throws `ConfigurationError` before any request when the client options
  * are not exactly one of `credential` and `clientId`, when `authorization`
- * has no `deviceCode`, or when `metadata` is not set and `issuer` is not an
- * http or https URL. Throws `ConfigurationError` before the poll when the
- * metadata has no `token_endpoint` or it is not an http or https URL. An
+ * has no `deviceCode`, or when the issuer fails the authorization server URL
+ * rule. Throws `ConfigurationError` before the poll when the
+ * metadata has no `token_endpoint` or it fails the authorization server URL rule. An
  * error from the credential's `clientAuthentication` is thrown as is. Every
  * other failure throws `DeviceGrantError`, including a failed discovery
  * request, `authorization_pending`, and `slow_down`.
@@ -415,21 +416,8 @@ function requireEndpoint(
   if (!endpoint) {
     throw new ConfigurationError(`Authorization server "${issuer}" does not advertise a ${field}`);
   }
-  if (!isHttpUrl(endpoint)) {
-    throw new ConfigurationError(
-      `Authorization server "${issuer}" advertises a ${field} that is not an http or https URL: ${JSON.stringify(endpoint)}`,
-    );
-  }
+  assertAuthorizationServerUrl(endpoint, field);
   return endpoint;
-}
-
-function isHttpUrl(value: string): boolean {
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
 }
 
 function isPositiveInteger(value: unknown): value is number {
@@ -446,15 +434,14 @@ async function resolveMetadata(
   operation: string,
   options: DeviceClientOptions,
 ): Promise<OAuthAuthorizationServerMetadata> {
-  if (!options.metadata && !isHttpUrl(issuer)) {
-    throw new ConfigurationError(`${operation}: issuer ${JSON.stringify(issuer)} is not an http or https URL`);
-  }
+  assertAuthorizationServerUrl(issuer, `${operation}: issuer`);
   if (options.metadata) assertMetadataIssuer(issuer, options.metadata, operation);
   options.signal?.throwIfAborted();
   if (options.metadata) return options.metadata;
   try {
     return await fetchAuthorizationServerMetadata(issuer, { signal: options.signal, timeoutMs: options.timeoutMs });
   } catch (cause) {
+    if (cause instanceof ConfigurationError) throw cause;
     options.signal?.throwIfAborted();
     const detail = cause instanceof Error ? cause.message : String(cause);
     let retryable = !(cause instanceof OAuthError);
@@ -555,6 +542,7 @@ async function post(
   try {
     return await fetch(endpoint, {
       method: "POST",
+      redirect: "manual",
       headers,
       body: params.toString(),
       signal: requestSignal(options.signal, options.timeoutMs),

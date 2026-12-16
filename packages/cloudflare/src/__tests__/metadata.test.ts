@@ -1,4 +1,5 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import { handleMetadataRequest } from "../metadata.js";
 
 describe("handleMetadataRequest", () => {
@@ -7,6 +8,28 @@ describe("handleMetadataRequest", () => {
     scopesSupported: ["mcp:tools"],
     resourceName: "Test MCP Server",
   };
+
+  it.each([
+    ["base row 12", "http://zone.example.com", false],
+    ["base row 12b", "http://[::1]:3000", true],
+  ])("%s: the proxy checks issuer %s", async (_row, issuer, allowed) => {
+    const fetch = jest.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ issuer }));
+    try {
+      const request = new Request("https://example.com/.well-known/oauth-authorization-server");
+      const result = handleMetadataRequest(request, { ...baseOptions, issuer });
+      if (allowed) {
+        await expect(result).resolves.toMatchObject({ status: 200 });
+        expect(fetch).toHaveBeenCalledWith(issuer + "/.well-known/oauth-authorization-server", {
+          signal: expect.any(AbortSignal), redirect: "manual",
+        });
+      } else {
+        await expect(result).rejects.toThrow(ConfigurationError);
+        expect(fetch).not.toHaveBeenCalled();
+      }
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 
   it("returns null for non-metadata paths", async () => {
     const request = new Request("https://example.com/mcp");

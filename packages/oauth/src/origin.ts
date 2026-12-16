@@ -1,5 +1,4 @@
-// Credential Placement's origin and loopback rules, for every client in this
-// package that decides whether a request may carry a credential.
+import { ConfigurationError } from "./errors.js";
 
 /**
  * The origin of `href`: its scheme, host and port, with scheme and host
@@ -23,4 +22,18 @@ export function urlOrigin(href: string): string | undefined {
  */
 export function isLoopbackHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname);
+}
+
+export function assertAuthorizationServerUrl(value: unknown, field: string): asserts value is string {
+  if (typeof value === "string") {
+    let url: URL | undefined;
+    try {
+      url = new URL(value);
+    } catch {
+      // Treat malformed URLs as configuration errors.
+    }
+    if (url && (url.protocol === "https:" ||
+      (url.protocol === "http:" && isLoopbackHostname(url.hostname)))) return;
+  }
+  throw new ConfigurationError(`${field} must be an absolute HTTPS URL or an HTTP URL on a loopback host`);
 }

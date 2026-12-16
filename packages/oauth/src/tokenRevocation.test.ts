@@ -124,7 +124,7 @@ describe('revokeToken', () => {
     await expect(failure).rejects.toMatchObject({ status: 204 });
   });
 
-  it('token revocation row 6a: rejects an HTTP issuer without discovery', async () => {
+  it('token revocation row 6a: rejects a non-loopback HTTP issuer without discovery', async () => {
     await expect(revokeToken('http://zone.example.com', TOKEN, {
       ...options, metadata: undefined,
     })).rejects.toThrow(ConfigurationError);
@@ -147,7 +147,7 @@ describe('revokeToken', () => {
     expect(String(transport.mock.calls[0]![0])).toBe(`${ISSUER}/.well-known/oauth-authorization-server`);
   });
 
-  it('token revocation row 6b: rejects an HTTP endpoint advertised by HTTPS discovery before sending the token or secret', async () => {
+  it('token revocation row 6b: rejects a non-loopback HTTP endpoint advertised by discovery before sending the token or secret', async () => {
     transport.mockResolvedValueOnce(Response.json({
       issuer: ISSUER,
       revocation_endpoint: 'http://zone.example.com/custom/revoke',
@@ -159,6 +159,19 @@ describe('revokeToken', () => {
     expect(transport).toHaveBeenCalledTimes(1);
     expect(String(transport.mock.calls[0]![0])).toBe(`${ISSUER}/.well-known/oauth-authorization-server`);
   });
+
+  it.each(['http://localhost', 'http://127.0.0.1'])(
+    'token revocation row 6c: sends revocation to a loopback HTTP endpoint on %s',
+    async issuer => {
+      const endpoint = issuer + '/revoke';
+      transport.mockResolvedValueOnce(Response.json({ issuer, revocation_endpoint: endpoint }));
+      transport.mockResolvedValueOnce(new Response(null, { status: 200 }));
+      await expect(revokeToken(issuer, TOKEN, { ...options, metadata: undefined })).resolves.toBeUndefined();
+      expect(transport.mock.calls.map(([url]) => String(url))).toEqual([
+        issuer + '/.well-known/oauth-authorization-server', endpoint,
+      ]);
+    },
+  );
 
   it('rejects an HTTP endpoint in supplied metadata without making a request', async () => {
     const metadata = { issuer: ISSUER, revocation_endpoint: 'http://zone.example.com/custom/revoke' };

@@ -436,7 +436,7 @@ describe('device authorization grant', () => {
       expect(calls).toHaveLength(0);
     });
 
-    const badEndpoints = ['not a url', 'ftp://zone.example.com/token', '/oauth/2/token'];
+    const badEndpoints = ['not a url', 'ftp://zone.example.com/token', '/oauth/2/token', 'http://zone.example.com/token'];
     const endpointCases = [
       ...badEndpoints.map((endpoint) => ({
         op: 'requestDeviceAuthorization',
@@ -459,15 +459,26 @@ describe('device authorization grant', () => {
     ];
 
     // fetch throws TypeError for these URLs. That must not be reported as a retryable network error.
-    it.each(endpointCases)('$op with $field $endpoint', async ({ run, endpoint, field }) => {
+    it.each(endpointCases)('row 30: $op with $field $endpoint', async ({ run, field }) => {
       const calls = mockFetch({});
 
       const error = await run({}).catch((e) => e);
 
       expect(error).toBeInstanceOf(ConfigurationError);
       expect(error.message).toBe(
-        `Authorization server "${ISSUER}" advertises a ${field} that is not an http or https URL: ${JSON.stringify(endpoint)}`,
+        `${field} must be an absolute HTTPS URL or an HTTP URL on a loopback host`,
       );
+      expect(calls).toHaveLength(0);
+    });
+
+    it.each([
+      { name: 'pollDeviceToken', run: pollDeviceToken },
+      { name: 'waitForDeviceToken', run: waitForDeviceToken },
+    ])('row 30: $name with no token_endpoint sends nothing', async ({ run }) => {
+      const calls = mockFetch({});
+      await expect(run(ISSUER, {
+        clientId: 'c', authorization: authorization(), metadata: { issuer: ISSUER, device_authorization_endpoint: DEVICE_ENDPOINT },
+      })).rejects.toThrow(ConfigurationError);
       expect(calls).toHaveLength(0);
     });
 
@@ -643,13 +654,13 @@ describe('device authorization grant', () => {
       expect(calls.map((c) => c.url)).toEqual([DISCOVERY_URL]);
     });
 
-    it.each(operations)('$name with an issuer that is not an http or https URL throws ConfigurationError and sends nothing', async ({ name, run }) => {
+    it.each(operations)('$name with an invalid issuer URL throws ConfigurationError and sends nothing', async ({ name, run }) => {
       const calls = mockFetch({});
 
       const error = await run('not a url', {}).catch((e) => e);
 
       expect(error).toBeInstanceOf(ConfigurationError);
-      expect(error.message).toBe(`${name}: issuer "not a url" is not an http or https URL`);
+      expect(error.message).toBe(`${name}: issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host`);
       expect(calls).toHaveLength(0);
     });
   });

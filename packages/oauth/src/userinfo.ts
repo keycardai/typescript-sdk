@@ -1,6 +1,7 @@
 import { requestSignal } from "./requestSignal.js";
 import { fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
 import { ConfigurationError, HTTPError, InsufficientScopeError, InvalidTokenError, OAuthError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { discardResponseBody, readResponseText } from "./responseBody.js";
 
 /**
@@ -51,6 +52,10 @@ export async function fetchUserInfo(
   accessToken: string,
   options: FetchUserInfoOptions = {},
 ): Promise<UserInfoResponse> {
+  if (options.metadata) {
+    assertAuthorizationServerUrl(issuer, "fetchUserInfo: issuer");
+    assertAuthorizationServerUrl(options.metadata.issuer, "Authorization server metadata issuer");
+  }
   const metadata = options.metadata
     ?? await fetchAuthorizationServerMetadata(issuer, {
       signal: options.signal,
@@ -62,9 +67,11 @@ export async function fetchUserInfo(
       `Authorization server "${issuer}" does not advertise a userinfo_endpoint`,
     );
   }
+  assertAuthorizationServerUrl(metadata.userinfo_endpoint, "userinfo_endpoint");
 
   const response = await fetch(metadata.userinfo_endpoint, {
     method: "GET",
+    redirect: "manual",
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${accessToken}`,
