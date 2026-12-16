@@ -809,6 +809,20 @@ describe('AccessContext.httpClient redirects', () => {
     expect(server.sent.map(({ url, body }) => [url, body])).toStrictEqual([[`${API}/x`, 'payload']]);
   });
 
+  it.each([
+    ['ArrayBuffer', (bytes: Uint8Array<ArrayBuffer>) => bytes.buffer],
+    ['typed array slice', (bytes: Uint8Array<ArrayBuffer>) => bytes.subarray(1, 4)],
+  ] as const)('replays the original bytes of an unmatched %s request body after caller mutation', async (kind, selectBody) => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('/next', 307) : new Response('ok'));
+    const { fetch } = client({}, server);
+    const bytes = new TextEncoder().encode('[old]');
+    const response = fetch(`${API}/x`, { method: 'POST', body: selectBody(bytes) });
+    bytes.set(new TextEncoder().encode('[new]'));
+    await response;
+    const expected = kind === 'ArrayBuffer' ? '[old]' : 'old';
+    expect(server.sent.map(({ body }) => body)).toStrictEqual([expected, expected]);
+  });
+
   it('preserves Request properties on the first unmatched request and forwards cf to the redirect', async () => {
     const server = fakeServer((_url, n) => n === 0 ? redirect('/next') : new Response('ok'));
     const { fetch } = client({}, server);

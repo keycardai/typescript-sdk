@@ -77,8 +77,9 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       : request.method;
     let headers = new Headers(resource === undefined ? init?.headers ?? unmatchedRequest?.headers : request.headers);
     if (resource !== undefined) headers.delete("authorization");
+    const byteBody = resource === undefined ? snapshotByteBody(init?.body) : undefined;
     let body = resource === undefined
-      ? init?.body ?? unmatchedRequest?.body ?? null
+      ? byteBody ?? init?.body ?? unmatchedRequest?.body ?? null
       : await readBody(request, request.signal);
     let current = url;
     let credentialResource = resource;
@@ -100,7 +101,7 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       let response: Response;
       try {
         if (resource === undefined && redirects === 0) {
-          response = await send(input, { ...init, ...integrityOverride, redirect: "manual" });
+          response = await send(input, { ...init, ...(byteBody ? { body: byteBody } : {}), ...integrityOverride, redirect: "manual" });
         } else {
           // The caller's other init fields, such as `dispatcher` or `cf`, go to every hop.
           response = await send(sent.url.href, { ...sendInit, ...integrityOverride, method, headers: sent.headers, body, redirect: "manual", signal });
@@ -164,6 +165,14 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
       current = next;
     }
   };
+}
+
+function snapshotByteBody(body: BodyInit | null | undefined): ArrayBuffer | undefined {
+  if (ArrayBuffer.isView(body)) {
+    return new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice().buffer;
+  }
+  if (body instanceof ArrayBuffer) return body.slice(0);
+  return undefined;
 }
 
 function throwGlobalError(ctx: AccessContext): void {
