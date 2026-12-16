@@ -833,14 +833,14 @@ describe('AccessContext.httpClient redirects', () => {
   it('disposes Node-readable redirect bodies and uses the custom final response clone', async () => {
     const body = Readable.from(['redirect']);
     const first = { status: 302, headers: new Headers({ location: '/next' }), body };
-    const final = {
+    const final = () => ({
       status: 200,
       headers: new Headers(),
       async text() { return 'ok'; },
-      clone() { return { ...final }; },
-    };
+      clone: final,
+    });
     const fetch = new AccessContext({}).httpClient({
-      fetch: async (input) => (String(input).endsWith('/x') ? first : final) as unknown as Response,
+      fetch: async (input) => (String(input).endsWith('/x') ? first : final()) as unknown as Response,
     });
     const response = await fetch(`${API}/x`);
     expect(body.destroyed).toBe(true);
