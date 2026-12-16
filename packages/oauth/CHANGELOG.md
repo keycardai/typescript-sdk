@@ -1,3 +1,6 @@
+## 0.46.4-keycardai-oauth (2026-12-16)
+- fix(oauth): preserve HTTP status on authorization-server errors (SDK-260) (#572)
+
 ## 0.46.3-keycardai-oauth (2026-12-16)
 - fix(oauth): strip Authorization on no-resource redirects (SDK-224) (#563)
 - test(oauth): cover an empty Basic user_id in row 43 (SDK-231) (#564)
