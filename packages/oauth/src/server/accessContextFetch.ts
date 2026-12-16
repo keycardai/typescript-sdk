@@ -427,7 +427,8 @@ async function verifyIntegrity(response: Response, metadata: string): Promise<vo
     throw new TypeError("fetch failed: response cannot be checked for integrity");
   }
   const bytes = await response.clone().arrayBuffer();
-  const digest = new Uint8Array(await crypto.subtle.digest(`SHA-${strength}`, bytes));
+  const subtle = globalThis.crypto?.subtle ?? (await import("node:crypto")).webcrypto.subtle;
+  const digest = new Uint8Array(await subtle.digest(`SHA-${strength}`, bytes));
   const actual = btoa(String.fromCharCode(...digest)).replace(/=+$/, "");
   if (!hashes.includes(actual)) {
     throw new TypeError("fetch failed: integrity mismatch");

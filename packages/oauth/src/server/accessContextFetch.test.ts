@@ -569,6 +569,20 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
     await expect(fetch(input, { integrity: `sha256-${sha256} sha512-${wrongSha512}` }))
       .rejects.toThrow('integrity mismatch');
   });
+
+  it('uses Node Web Crypto to verify an unmatched redirect without global crypto', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+    try {
+      const digest = createHash('sha256').update('ok').digest('base64');
+      const response = await new AccessContext({}).fetch(`${origin}/r`, { integrity: `sha256-${digest}` });
+      expect(response.redirected).toBe(true);
+      expect(await response.text()).toBe('ok');
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
+      else Reflect.deleteProperty(globalThis, 'crypto');
+    }
+  });
 });
 
 describe('AccessContext.httpClient paths', () => {
