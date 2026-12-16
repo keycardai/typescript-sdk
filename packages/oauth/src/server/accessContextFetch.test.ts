@@ -523,6 +523,7 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
   it('row 46d: keeps caller Authorization on the first no-resource request and removes it from every redirect hop', async () => {
     const ctx = new AccessContext({ [API]: headerKey() });
     const response = await ctx.fetch(`${origin}/no-resource/x`, {
+      mode: 'same-origin',
       headers: [['Authorization', 'Bearer app'], ['aUtHoRiZaTiOn', 'Bearer second']],
     });
     expect(await response.text()).toBe('ok');
@@ -740,6 +741,14 @@ describe('AccessContext.httpClient redirects', () => {
       { url: 'https://other.example/x', authorization: null, apiKey: null, cookie: null },
       { url: `${API}/x`, authorization: null, apiKey: null, cookie: null },
     ]);
+  });
+
+  it.each([API, 'https://other.example'])('refuses a cross-origin redirect from %s with request mode same-origin', async (origin) => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('https://elsewhere.example/y') : new Response('ok'));
+    const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect: () => true });
+    const request = new Request(`${origin}/x`, { mode: 'same-origin' });
+    await expect(fetch(request)).rejects.toThrow(TypeError);
+    expect(server.sent.map(({ url }) => url)).toStrictEqual([`${origin}/x`]);
   });
 
   it('row 46a: does not restore the credential after a hop without it', async () => {

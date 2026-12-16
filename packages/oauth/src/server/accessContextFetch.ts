@@ -114,6 +114,10 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
 
       const next = new URL(scrubbedLocation, current);
       checkPath(scrubbedLocation, next);
+      const crossOrigin = urlOrigin(current.href) !== urlOrigin(next.href);
+      if (crossOrigin && request.mode === "same-origin") {
+        throw new TypeError("fetch failed: request mode is same-origin");
+      }
       if (credentialResource !== undefined && !allowRedirect(new URL(current), new URL(next))) {
         throw new CredentialPlacementError("redirect_refused", `redirect to host "${next.host}" refused`, tokenType);
       }
@@ -127,7 +131,7 @@ export function accessContextFetch(ctx: AccessContext, options?: AccessContextFe
         body = null;
         for (const name of BODY_HEADERS) headers.delete(name);
       }
-      if (urlOrigin(current.href) !== urlOrigin(next.href)) {
+      if (crossOrigin) {
         headers.delete("proxy-authorization");
         headers.delete("cookie");
       }
