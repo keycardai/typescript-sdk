@@ -4,8 +4,8 @@ import { assertMetadataIssuer, fetchAuthorizationServerMetadata, type OAuthAutho
 import { ConfigurationError, HTTPError, OAuthError, TokenIntrospectionHTTPError } from "./errors.js";
 import { assertAuthorizationServerUrl } from "./origin.js";
 import { requestSignal } from "./requestSignal.js";
-import { readResponseText } from "./responseBody.js";
-import { parseOAuthError } from "./tokenEndpointError.js";
+import { discardResponseBody, readResponseText } from "./responseBody.js";
+import { isRedirectStatus, parseOAuthError } from "./tokenEndpointError.js";
 
 const TokenIntrospectionSchema = z.discriminatedUnion("active", [
   z.object({ active: z.literal(false) }),
@@ -83,8 +83,17 @@ export async function introspectToken(
       signal,
       redirect: "manual",
     });
-    const text = await readResponseText(response);
     if (response.status !== 200) {
+      if (isRedirectStatus(response.status)) {
+        discardResponseBody(response);
+        throw new HTTPError(
+          `Token introspection failed (HTTP ${response.status})`,
+          response.status,
+          undefined,
+          response.headers?.get("Retry-After") ?? undefined,
+        );
+      }
+      const text = await readResponseText(response);
       throw parseOAuthError(text, response.status) ?? new HTTPError(
         `Token introspection failed (HTTP ${response.status})`,
         response.status,
@@ -92,6 +101,7 @@ export async function introspectToken(
         response.headers.get("Retry-After") ?? undefined,
       );
     }
+    const text = await readResponseText(response);
     try {
       return TokenIntrospectionSchema.parse(JSON.parse(text));
     } catch {

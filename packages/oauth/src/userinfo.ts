@@ -86,12 +86,12 @@ export async function fetchUserInfo(
       `UserInfo request rejected with "${errorCode}": the access token is expired, ` +
       "revoked, or not accepted at the UserInfo endpoint";
     if (errorCode === "insufficient_scope") {
-      throw new InsufficientScopeError(message);
+      throw new InsufficientScopeError(message, undefined, { status: response.status, retryable: false });
     }
     if (errorCode === "invalid_token") {
-      throw new InvalidTokenError(message);
+      throw new InvalidTokenError(message, undefined, { status: response.status, retryable: false });
     }
-    throw new OAuthError(errorCode, message);
+    throw new OAuthError(errorCode, message, undefined, { status: response.status, retryable: false });
   }
 
   if (!response.ok) {

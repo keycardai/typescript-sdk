@@ -1,9 +1,11 @@
 import { jest } from '@jest/globals';
+import { parseOAuthError } from './tokenEndpointError.js';
 import {
-  beginAuthorization, ClientCredentialsClient, ClientSecret, ConfigurationError, exchangeAuthorizationCode,
-  fetchAuthorizationServerMetadata, fetchUserInfo, introspectToken, JWKSOAuthKeyring, pollDeviceToken,
-  refreshAuthorization, registerClient, requestDeviceAuthorization, revokeToken, TokenExchangeClient,
-  waitForDeviceToken,
+  beginAuthorization, ClientCredentialsClient, ClientSecret, ConfigurationError, DeviceGrantError,
+  exchangeAuthorizationCode, fetchAuthorizationServerMetadata, fetchUserInfo, HTTPError, introspectToken,
+  JWKSDiscoveryError, JWKSFetchError, JWKSOAuthKeyring, OAuthError, pollDeviceToken, refreshAuthorization,
+  RefreshGrantError, registerClient, requestDeviceAuthorization, revokeToken, TokenEndpointDiscoveryError,
+  TokenExchangeClient, TokenIntrospectionHTTPError, TokenRevocationHTTPError, waitForDeviceToken,
 } from './index.js';
 import { authenticate } from './pkce.js';
 
@@ -211,4 +213,153 @@ describe('authorization server URLs', () => {
     await expect(fetchAuthorizationServerMetadata(issuer)).resolves.toMatchObject(metadata);
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([issuer + DISCOVERY_PATH]);
   });
+
+  const REDIRECT_TARGET = 'https://redirect.example.com/target';
+
+  it.each([
+    { name: 'discovery', run: fetchAuthorizationServerMetadata, errorType: HTTPError, retryable: undefined },
+    { name: 'token exchange', run: capabilities[0]!.run, errorType: TokenEndpointDiscoveryError, retryable: false },
+    { name: 'impersonation', run: capabilities[1]!.run, errorType: TokenEndpointDiscoveryError, retryable: false },
+    { name: 'client credentials', run: capabilities[2]!.run, errorType: TokenEndpointDiscoveryError, retryable: false },
+    { name: 'device authorization', run: capabilities[3]!.run, errorType: DeviceGrantError, retryable: false },
+    { name: 'device token poll', run: capabilities[4]!.run, errorType: DeviceGrantError, retryable: false },
+    { name: 'device token wait', run: capabilities[5]!.run, errorType: DeviceGrantError, retryable: false },
+    { name: 'JWKS', run: capabilities[6]!.run, errorType: JWKSDiscoveryError, retryable: false },
+    { name: 'introspection', run: capabilities[7]!.run, errorType: TokenIntrospectionHTTPError, retryable: false },
+    { name: 'revocation', run: capabilities[8]!.run, errorType: TokenRevocationHTTPError, retryable: false },
+    { name: 'client registration', run: capabilities[9]!.run, errorType: HTTPError, retryable: undefined },
+    { name: 'UserInfo', run: capabilities[10]!.run, errorType: HTTPError, retryable: undefined },
+    { name: 'authorization code exchange', run: capabilities[11]!.run, errorType: HTTPError, retryable: undefined },
+    { name: 'refresh grant', run: capabilities[12]!.run, errorType: HTTPError, retryable: undefined },
+    { name: 'authorization redirect', run: capabilities[13]!.run, errorType: HTTPError, retryable: undefined },
+  ])('base row 12c: $name rejects HTTP 302 on discovery with status 302 and does not follow it', async ({ run, errorType, retryable }) => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      if (String(input) === HTTPS_ISSUER + DISCOVERY_PATH) {
+        return Response.redirect(REDIRECT_TARGET, 302);
+      }
+      throw new Error(`Unexpected URL: ${String(input)}`);
+    });
+
+    let thrown: unknown;
+    try {
+      await run(HTTPS_ISSUER);
+    } catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown).toBeInstanceOf(errorType);
+    expect(thrown).toMatchObject({ status: 302, ...(retryable !== undefined ? { retryable } : {}) });
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([HTTPS_ISSUER + DISCOVERY_PATH]);
+    expect(fetch.mock.calls.every(([, init]) => init?.redirect === 'manual')).toBe(true);
+  });
+
+  it.each([
+    { ...capabilities[0]!, errorType: OAuthError, retryable: false },
+    { ...capabilities[1]!, errorType: OAuthError, retryable: false },
+    { ...capabilities[2]!, errorType: OAuthError, retryable: false },
+    { ...capabilities[3]!, errorType: DeviceGrantError, retryable: false },
+    { ...capabilities[4]!, errorType: DeviceGrantError, retryable: false },
+    { ...capabilities[5]!, errorType: DeviceGrantError, retryable: false },
+    { ...capabilities[6]!, errorType: JWKSFetchError, retryable: false },
+    { ...capabilities[7]!, errorType: TokenIntrospectionHTTPError, retryable: false },
+    { ...capabilities[8]!, errorType: TokenRevocationHTTPError, retryable: false },
+    { ...capabilities[9]!, errorType: OAuthError, retryable: false },
+    { ...capabilities[10]!, errorType: HTTPError, retryable: undefined },
+    { ...capabilities[11]!, errorType: OAuthError, retryable: false },
+    { ...capabilities[12]!, errorType: RefreshGrantError, retryable: false },
+  ])('base row 12c: $name rejects HTTP 302 on its endpoint with status 302 and does not follow it', async ({ endpoint, run, errorType, retryable }) => {
+    const metadata = metadataFor(HTTPS_ISSUER);
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      if (String(input) === HTTPS_ISSUER + DISCOVERY_PATH) {
+        return Response.json(metadata);
+      }
+      if (String(input) === metadata[endpoint]) {
+        return Response.redirect(REDIRECT_TARGET, 302);
+      }
+      throw new Error(`Unexpected URL: ${String(input)}`);
+    });
+
+    let thrown: unknown;
+    try {
+      await run(HTTPS_ISSUER);
+    } catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown).toBeInstanceOf(errorType);
+    expect(thrown).toMatchObject({ status: 302, ...(retryable !== undefined ? { retryable } : {}) });
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([HTTPS_ISSUER + DISCOVERY_PATH, metadata[endpoint]]);
+    expect(fetch.mock.calls.every(([, init]) => init?.redirect === 'manual')).toBe(true);
+  });
+
+  it('base row 12c: parseOAuthError ignores OAuth error bodies on 3xx statuses', () => {
+    expect(parseOAuthError(JSON.stringify({ error: 'temporarily_unavailable' }), 302)).toBeUndefined();
+    expect(parseOAuthError(JSON.stringify({ error: 'invalid_request' }), 307)).toBeUndefined();
+  });
+
+  it.each([
+    { ...capabilities[0]!, errorType: OAuthError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[1]!, errorType: OAuthError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[2]!, errorType: OAuthError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[3]!, errorType: DeviceGrantError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[4]!, errorType: DeviceGrantError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[5]!, errorType: DeviceGrantError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[6]!, errorType: JWKSFetchError, retryable: false, errorCode: undefined },
+    { ...capabilities[7]!, errorType: TokenIntrospectionHTTPError, retryable: false, errorCode: undefined },
+    { ...capabilities[8]!, errorType: TokenRevocationHTTPError, retryable: false, errorCode: undefined },
+    { ...capabilities[9]!, errorType: OAuthError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[10]!, errorType: HTTPError, retryable: undefined, errorCode: undefined },
+    { ...capabilities[11]!, errorType: OAuthError, retryable: false, errorCode: 'invalid_response' },
+    { ...capabilities[12]!, errorType: RefreshGrantError, retryable: false, errorCode: 'invalid_response' },
+  ])(
+    'base row 12c: $name rejects HTTP 302 with an OAuth error body without reading the body or following it',
+    async ({ endpoint, run, errorType, retryable, errorCode }) => {
+      const metadata = metadataFor(HTTPS_ISSUER);
+      let bodyRead = false;
+      const encoded = new TextEncoder().encode(
+        JSON.stringify({ error: 'temporarily_unavailable', error_description: 'retry later' }),
+      );
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            bodyRead = true;
+            controller.enqueue(encoded);
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const redirect = new Response(stream, {
+        status: 302,
+        headers: { Location: REDIRECT_TARGET, 'Content-Type': 'application/json' },
+      });
+
+      const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        if (String(input) === HTTPS_ISSUER + DISCOVERY_PATH) {
+          return Response.json(metadata);
+        }
+        if (String(input) === metadata[endpoint]) {
+          return redirect;
+        }
+        throw new Error(`Unexpected URL: ${String(input)}`);
+      });
+
+      let thrown: unknown;
+      try {
+        await run(HTTPS_ISSUER);
+      } catch (e) {
+        thrown = e;
+      }
+
+      expect(thrown).toBeInstanceOf(errorType);
+      expect(thrown).toMatchObject({
+        status: 302,
+        ...(retryable !== undefined ? { retryable } : {}),
+        ...(errorCode !== undefined ? { errorCode } : {}),
+      });
+      expect(bodyRead).toBe(false);
+      expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([HTTPS_ISSUER + DISCOVERY_PATH, metadata[endpoint]]);
+      expect(fetch.mock.calls.every(([, init]) => init?.redirect === 'manual')).toBe(true);
+    },
+  );
 });

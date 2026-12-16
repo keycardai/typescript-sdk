@@ -11,7 +11,8 @@ import {
   OAuthError,
   ResponseBodyTooLargeError,
 } from "./errors.js";
-import { readResponseText } from "./responseBody.js";
+import { discardResponseBody, readResponseText } from "./responseBody.js";
+import { isRedirectStatus } from "./tokenEndpointError.js";
 import { deserializeTokenResponse, type TokenResponse } from "./tokenExchange.js";
 
 // =============================================================================
@@ -355,6 +356,9 @@ export async function waitForDeviceToken(
       if (error instanceof DeviceGrantError && isTransientStatus(error.status)) {
         throw new DevicePollError(interval, error);
       }
+      if (error instanceof DeviceGrantError && isRedirectStatus(error.status)) {
+        throw error;
+      }
       if (error instanceof DeviceGrantError && error.errorCode === "authorization_pending") {
         continue;
       }
@@ -585,6 +589,14 @@ async function readJson(response: Response): Promise<unknown> {
  * for a 5xx or 429.
  */
 async function errorFromResponse(response: Response, what: string): Promise<DeviceGrantError> {
+  if (isRedirectStatus(response.status)) {
+    discardResponseBody(response);
+    return new DeviceGrantError("invalid_response", {
+      errorDescription: `${what} failed (HTTP ${response.status})`,
+      status: response.status,
+      retryable: false,
+    });
+  }
   const body = await readJson(response);
   if (body && typeof body === "object" && !Array.isArray(body)) {
     const fields = body as Record<string, unknown>;

@@ -1,6 +1,6 @@
 import { ConfigurationError, HTTPError, OAuthError, ResponseBodyTooLargeError } from "./errors.js";
 import { readResponseText } from "./responseBody.js";
-import { tokenEndpointError } from "./tokenEndpointError.js";
+import { isRedirectStatus, tokenEndpointError } from "./tokenEndpointError.js";
 import type { ApplicationCredential } from "./credentials.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { buildSubstituteUserToken } from "./jwt/substituteUser.js";
@@ -254,7 +254,7 @@ export class TokenExchangeClient {
 
     const signal = AbortSignal.timeout(this.#fetchTimeoutMs);
     let response: Response;
-    let bodyText: string;
+    let bodyText = "";
     try {
       response = await fetch(tokenEndpoint, {
         method: "POST",
@@ -263,7 +263,9 @@ export class TokenExchangeClient {
         body: body.toString(),
         signal,
       });
-      bodyText = await readResponseText(response);
+      if (!isRedirectStatus(response.status)) {
+        bodyText = await readResponseText(response);
+      }
     } catch (cause) {
       if (cause instanceof ResponseBodyTooLargeError) {
         throw cause;
@@ -276,7 +278,11 @@ export class TokenExchangeClient {
     }
 
     if (!response.ok) {
-      throw await tokenEndpointError(response, "Token exchange", bodyText);
+      throw await tokenEndpointError(
+        response,
+        "Token exchange",
+        isRedirectStatus(response.status) ? undefined : bodyText,
+      );
     }
 
     let json: unknown;

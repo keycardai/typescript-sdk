@@ -104,9 +104,10 @@ describe('registerClient', () => {
     expect(err.errorCode).toBe('invalid_client_metadata');
     expect(err.message).toBe('redirect_uris is required');
     expect(err.errorUri).toBe('https://docs.example.com/errors');
+    expect(err.status).toBe(400);
   });
 
-  it('throws OAuthError("invalid_response") on non-OAuth HTTP failures', async () => {
+  it('throws OAuthError("invalid_response") with status on non-OAuth HTTP failures', async () => {
     fetchMock.mockImplementationOnce(async () => metadataResponse());
     fetchMock.mockImplementationOnce(async () => new Response('upstream blew up', { status: 502 }));
 
@@ -117,8 +118,30 @@ describe('registerClient', () => {
       thrown = e;
     }
     expect(thrown).toBeInstanceOf(OAuthError);
-    expect((thrown as OAuthError).errorCode).toBe('invalid_response');
-    expect((thrown as OAuthError).message).toContain('HTTP 502');
+    const err = thrown as OAuthError;
+    expect(err.errorCode).toBe('invalid_response');
+    expect(err.message).toContain('HTTP 502');
+    expect(err.status).toBe(502);
+    expect(err.retryable).toBe(true);
+  });
+
+  it('base row 12c: rejects HTTP 302 with OAuthError carrying status 302 and does not follow it', async () => {
+    fetchMock.mockImplementationOnce(async () => metadataResponse());
+    fetchMock.mockImplementationOnce(async () => Response.redirect('https://other.example.com/register', 302));
+
+    let thrown: unknown;
+    try {
+      await registerClient(ISSUER, { clientName: 'svc' });
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(OAuthError);
+    const err = thrown as OAuthError;
+    expect(err.errorCode).toBe('invalid_response');
+    expect(err.status).toBe(302);
+    expect(err.retryable).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((fetchMock.mock.calls[1]![1] as FetchInit)?.redirect).toBe('manual');
   });
 
   it('throws OAuthError("invalid_response") when the response is missing client_id', async () => {

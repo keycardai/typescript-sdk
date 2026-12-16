@@ -216,6 +216,63 @@ describe('exchangeAuthorizationCode', () => {
     expect(headers['Authorization']).toBe(`Basic ${btoa('id:secret')}`);
   });
 
+  it('preserves HTTP status on OAuth and non-OAuth token endpoint errors', async () => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => jsonResponse(400, { error: 'invalid_client', error_description: 'bad client' }));
+
+    await expect(
+      exchangeAuthorizationCode(ISSUER, 'code', {
+        codeVerifier: 'v',
+        redirectUri: 'http://localhost:8080/callback',
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'invalid_client',
+      status: 400,
+      retryable: false,
+    });
+
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => new Response('upstream blew up', { status: 502 }));
+
+    await expect(
+      exchangeAuthorizationCode(ISSUER, 'code', {
+        codeVerifier: 'v',
+        redirectUri: 'http://localhost:8080/callback',
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'invalid_response',
+      status: 502,
+      retryable: true,
+    });
+  });
+
+  it('base row 12c: rejects HTTP 302 with OAuthError carrying status 302 and does not follow it', async () => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => Response.redirect('https://other.example.com/token', 302));
+
+    let thrown: unknown;
+    try {
+      await exchangeAuthorizationCode(ISSUER, 'code', {
+        codeVerifier: 'v',
+        redirectUri: 'http://localhost:8080/callback',
+      });
+    } catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown).toBeInstanceOf(OAuthError);
+    expect(thrown).toMatchObject({
+      errorCode: 'invalid_response',
+      status: 302,
+      retryable: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((fetchMock.mock.calls[1]![1] as RequestInit)?.redirect).toBe('manual');
+  });
+
   describe('with a credential', () => {
     const credential = (): ApplicationCredential => ({
       getAuth: () => null,
