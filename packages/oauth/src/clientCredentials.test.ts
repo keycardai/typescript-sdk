@@ -67,12 +67,12 @@ describe('ClientCredentialsClient.requestToken', () => {
 
   const PASSWORD_METHOD = { username: { in: 'header', name: 'X-User' }, password: { in: 'query', name: 'pw' } };
   it.each([
-    ['5a', { token_type: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } },
+    ['Keycard-API-Key', { token_type: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } },
       { tokenType: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } }],
-    ['5b', { token_type: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD },
+    ['Keycard-Password', { token_type: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD },
       { tokenType: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD }],
-    ['5c', { token_type: 'Basic', user_id: 'svc' }, { tokenType: 'Basic', userId: 'svc' }],
-  ])('row %s: keeps token_type, user_id, username and method as received', async (_row, members, expected) => {
+    ['Basic', { token_type: 'Basic', user_id: 'svc' }, { tokenType: 'Basic', userId: 'svc' }],
+  ])('%s: keeps token_type, user_id, username and method as received', async (_name, members, expected) => {
     tokenResponseFactory = () => Response.json({ access_token: 'k', ...members });
     const token = await new ClientCredentialsClient(ISSUER).requestToken({ resource: 'https://api.example.com' });
     expect({ ...token }).toStrictEqual({ accessToken: 'k', ...expected });
@@ -182,9 +182,9 @@ describe('ClientCredentialsClient.requestToken', () => {
   });
 
   it.each([
-    ['6a', 'custom_denial'],
-    ['6b', undefined],
-  ])('row %s: preserves the optional denial reason and separate description', async (_row, reason) => {
+    ['with a reason', 'custom_denial'],
+    ['without a reason', undefined],
+  ])('%s: preserves the optional denial reason and separate description', async (_name, reason) => {
     const payload = { error: 'access_denied', error_description: 'Denied', reason };
     tokenResponseFactory = () => Response.json(payload, { status: 400 });
     const client = new ClientCredentialsClient(ISSUER);
@@ -279,7 +279,7 @@ describe('ClientCredentialsClient.requestToken', () => {
   describe('client authentication lifted from an application credential', () => {
     const assertionType = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 
-    it.each(['app-123', undefined])('row 4b: applies configured workload authentication (%s)', async (clientId) => {
+    it.each(['app-123', undefined])('applies configured workload authentication (%s)', async (clientId) => {
       const credential = new WorkloadIdentity(async () => 'workload-jwt', { clientId });
       const authenticate = jest.spyOn(credential, 'clientAuthentication');
       const client = new ClientCredentialsClient(ISSUER, { credential });
@@ -297,7 +297,7 @@ describe('ClientCredentialsClient.requestToken', () => {
       expect(tokenCallHeaders()['Authorization']).toBeUndefined();
     });
 
-    it('row 4c: rejects a credential with separate Basic shorthand at construction', () => {
+    it('rejects a credential with separate Basic shorthand at construction', () => {
       const credential = new ClientSecret('configured', 'secret');
       expect(() => new ClientCredentialsClient(ISSUER, {
         credential, clientId: 'raw', clientSecret: 'secret',
@@ -308,7 +308,7 @@ describe('ClientCredentialsClient.requestToken', () => {
     it.each([
       new ClientSecret('configured', 'secret'),
       new WorkloadIdentity(async () => 'workload-jwt', { clientId: 'app-123' }),
-    ])('row 4d: bypasses configured %p for an explicit assertion', async (credential) => {
+    ])('bypasses configured %p for an explicit assertion', async (credential) => {
       const authenticate = jest.spyOn(credential, 'clientAuthentication');
       const client = new ClientCredentialsClient(ISSUER, { credential });
       for (const clientId of ['request-id', undefined]) {

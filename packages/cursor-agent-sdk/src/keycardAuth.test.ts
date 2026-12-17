@@ -9,7 +9,7 @@ const ZONE = "https://zone.example.com";
 const CLAIMS = { iss: ZONE, sub: "user-1", aud: "agent", exp: 1, iat: 0, jti: "j", nbf: 0, scope: "a b", org: "acme", roles: ["x", "y"] };
 
 describe("keycardAuth", () => {
-  it("row 15: returns a Keycard AuthContext with projected claims and no token", async () => {
+  it("returns a Keycard AuthContext with projected claims and no token", async () => {
     const token = validJwt(3600, { iss: ZONE });
     const store = memorySubjectTokenStore();
     const verify = keycardAuth({ zoneUrl: `${ZONE}/`, verify: fakeVerifier(token, CLAIMS), subjectTokens: store });
@@ -24,7 +24,7 @@ describe("keycardAuth", () => {
     expect(store.get(`${ZONE}|user-1`)).toBe(token);
   });
 
-  it("row 16: a bearer from another issuer returns null without verifying", async () => {
+  it("a bearer from another issuer returns null without verifying", async () => {
     let called = 0;
     const verify = keycardAuth({ zoneUrl: ZONE, verify: async () => { called += 1; return CLAIMS; } });
     expect(await verify(validJwt(3600, { iss: "https://other.example.com" }))).toBeNull();
@@ -32,7 +32,7 @@ describe("keycardAuth", () => {
     expect(called).toBe(0);
   });
 
-  it("row 17: a failing verification or a missing scope returns null and does not throw", async () => {
+  it("a failing verification or a missing scope returns null and does not throw", async () => {
     const token = validJwt(3600, { iss: ZONE });
     const rejecting = keycardAuth({ zoneUrl: ZONE, verify: fakeVerifier("other", CLAIMS) });
     expect(await rejecting(token)).toBeNull();
@@ -42,7 +42,7 @@ describe("keycardAuth", () => {
     expect(await ok(token)).not.toBeNull();
   });
 
-  it("row 17: the real verifier rejects expired, wrong-audience and badly signed zone tokens", async () => {
+  it("the real verifier rejects expired, wrong-audience and badly signed zone tokens", async () => {
     const zoneKey = await rsaKeyPair();
     const otherKey = await rsaKeyPair();
     const keyring: OAuthKeyring = { key: async () => zoneKey.publicKey };
@@ -56,7 +56,7 @@ describe("keycardAuth", () => {
     expect(await verify(await sign(good, otherKey.privateKey))).toBeNull();
   });
 
-  it("row 18: verify replaces the JWKS verifier, and zoneUrl is optional with it", async () => {
+  it("verify replaces the JWKS verifier, and zoneUrl is optional with it", async () => {
     const unusedKeyring: OAuthKeyring = {
       key: async () => {
         throw new Error("the JWKS keyring must not be used when verify is given");
@@ -92,14 +92,14 @@ describe("keycardAuth", () => {
     expect(store.get(`${ZONE}|user-1`)).toBe(token);
   });
 
-  it("row 24: the attributes callable is merged over projected claims", async () => {
+  it("the attributes callable is merged over projected claims", async () => {
     const token = validJwt(3600, { iss: ZONE });
     const verify = keycardAuth({ zoneUrl: ZONE, verify: fakeVerifier(token, CLAIMS), attributes: (c) => ({ tenant: String(c.org), scope: "replaced" }) });
     const ctx = await verify(token);
     expect(ctx?.attributes).toMatchObject({ tenant: "acme", scope: "replaced", iss: ZONE });
   });
 
-  it("row 26: principalType service is honored, runtime is a configuration error", async () => {
+  it("principalType service is honored, runtime is a configuration error", async () => {
     const token = validJwt(3600, { iss: ZONE });
     const verify = keycardAuth({ zoneUrl: ZONE, verify: fakeVerifier(token, CLAIMS), principalType: "service" });
     expect((await verify(token))?.principalType).toBe("service");
@@ -107,7 +107,7 @@ describe("keycardAuth", () => {
     expect(() => keycardAuth({})).toThrow();
   });
 
-  it("row 33: the removed attributes retention mode is rejected at construction", () => {
+  it("the removed attributes retention mode is rejected at construction", () => {
     expect(() => keycardAuth({ zoneUrl: ZONE, verify: async () => CLAIMS, retainSubjectToken: "attributes" as never })).toThrow(
       /"attributes" was removed/,
     );
@@ -116,7 +116,7 @@ describe("keycardAuth", () => {
     );
   });
 
-  it("row 40: a smuggled subject-token claim never reaches attributes, and none retains nothing", async () => {
+  it("a smuggled subject-token claim never reaches attributes, and none retains nothing", async () => {
     const token = unsignedJwt({ iss: ZONE, sub: "user-1", exp: Math.floor(Date.now() / 1000) + 60, [SUBJECT_TOKEN_ATTRIBUTE]: "forged" });
     const store = memorySubjectTokenStore();
     const verify = keycardAuth({

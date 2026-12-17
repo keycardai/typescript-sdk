@@ -65,8 +65,8 @@ function expectAssertion(call: ReturnType<typeof stubZone>[number], audience: st
   return claims;
 }
 
-describe("Workers token exchange (web-identity.md)", () => {
-  it("row 4: signs a cached exchange's assertion as the configured client for the discovered token endpoint (SDK-112)", async () => {
+describe("Workers token exchange", () => {
+  it("signs a cached exchange's assertion as the configured client for the discovered token endpoint (SDK-112)", async () => {
     const calls = stubZone();
     const credential = webIdentity();
     const cache = new IsolateSafeTokenCache(new TokenExchangeClient(ISSUER, { credential }), { credential });
@@ -99,7 +99,7 @@ describe.each(credentialCases)("$name", ({ name, create }) => {
     return expectAssertion(call, endpoint).jti;
   }
 
-  it("row 1: authenticates device authorization and polling with the Workers credential (SDK-132)", async () => {
+  it("authenticates device authorization and polling with the Workers credential (SDK-132)", async () => {
     const calls = stubZone();
     const credential = create();
     const authorization = await requestDeviceAuthorization(ISSUER, {
@@ -129,7 +129,7 @@ describe.each(credentialCases)("$name", ({ name, create }) => {
     }
   });
 
-  it("row 16: authenticates a refresh with the Workers credential (SDK-132)", async () => {
+  it("authenticates a refresh with the Workers credential (SDK-132)", async () => {
     const calls = stubZone();
     const credential = create();
     const options = { credential, metadata: METADATA, refreshToken: "refresh-token", resources: [RESOURCE] };

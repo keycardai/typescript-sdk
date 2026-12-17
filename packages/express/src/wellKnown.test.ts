@@ -38,12 +38,12 @@ describe('keycardMetadataRouter', () => {
     return app;
   }
 
-  it('base row 12: the proxy rejects a non-loopback HTTP issuer', () => {
+  it('the proxy rejects a non-loopback HTTP issuer', () => {
     expect(() => keycardMetadataRouter({ issuer: 'http://zone.example.com' })).toThrow(ConfigurationError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('base row 12b: the proxy fetches AS metadata from loopback HTTP', async () => {
+  it('the proxy fetches AS metadata from loopback HTTP', async () => {
     const issuer = 'http://127.0.0.1';
     const app = express();
     app.use(keycardMetadataRouter({ issuer }));
@@ -105,7 +105,7 @@ describe('keycardMetadataRouter', () => {
     expect(res.body.authorization_endpoint).toBe(`${ISSUER}/authorize?resource=stale&keep=1`);
   });
 
-  it('metadata rows 1, 7 and 9: exposes each configured document at its host-root path', async () => {
+  it('exposes each configured document at its host-root path', async () => {
     const app = express();
     const identifiers = ['https://api.example.com', 'https://api.example.com/mcp?q=%2F'];
     for (const resourceIdentifier of identifiers) {
@@ -120,7 +120,7 @@ describe('keycardMetadataRouter', () => {
   });
 
   it.each([{ resourceIdentifier: 'urn:example:service' }, { multiResource: true }, { allowAnyAudience: true }])(
-    'metadata rows 8 and 8a: verifier-only mode %j omits protected-resource discovery',
+    'verifier-only mode %j omits protected-resource discovery',
     async mode => {
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
       try {
@@ -136,7 +136,7 @@ describe('keycardMetadataRouter', () => {
     },
   );
 
-  it('metadata rows 4a, 4b, 9a and integration 2: the proxy and documents use the same configured issuer set', async () => {
+  it('the proxy and documents use the same configured issuer set', async () => {
     const upstream = '{\n  "authorization_endpoint": "https://auth.example.com/authorize?resource=stale&keep=1"\n}\n';
     fetchMock.mockImplementation(async () => new Response(upstream));
     const app = express();
@@ -199,7 +199,7 @@ describe('keycardMetadataRouter', () => {
       .expect(200).expect({ resource: b, authorization_servers: ['https://b.keycard.cloud'] });
   });
 
-  it('metadata row 9c: shared discovery advertises exactly the configured zones', async () => {
+  it('shared discovery advertises exactly the configured zones', async () => {
     const app = express();
     const resource = 'https://api.example.com/mcp';
     app.use(keycardMetadataRouter({
@@ -209,7 +209,7 @@ describe('keycardMetadataRouter', () => {
       .expect({ resource, authorization_servers: ['https://a.keycard.cloud', 'https://b.keycard.cloud'] });
   });
 
-  it('metadata rows 8b, 9b and 9d: rejects conflicting options and invalid discovery topology', () => {
+  it('rejects conflicting options and invalid discovery topology', () => {
     const resource = 'https://api.example.com';
     const zones = { a: resource, b: resource + '/mcp' };
     for (const invalid of [
@@ -225,7 +225,7 @@ describe('keycardMetadataRouter', () => {
     ]) expect(() => keycardMetadataRouter({ issuer: ISSUER, ...invalid })).toThrow();
   });
 
-  it('metadata row 8c: standalone router warns once and preserves legacy discovery', async () => {
+  it('standalone router warns once and preserves legacy discovery', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const app = express();
@@ -241,7 +241,7 @@ describe('keycardMetadataRouter', () => {
     }
   });
 
-  it('bearer rows 7, 14 and 14a: warns once per legacy configuration', async () => {
+  it('warns once per legacy configuration', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       for (const audience of [undefined, 'resource', ['resource'], { a: 'resource' }]) {

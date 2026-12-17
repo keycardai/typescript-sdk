@@ -139,20 +139,20 @@ describe('authorization server URLs', () => {
   it.each([
     { name: 'discovery', run: fetchAuthorizationServerMetadata },
     ...capabilities,
-  ])('base row 12: $name rejects a non-loopback HTTP issuer before any request', async ({ run }) => {
+  ])('$name rejects a non-loopback HTTP issuer before any request', async ({ run }) => {
     const fetch = mockServer(metadataFor(HTTP_ISSUER));
     await expect(run(HTTP_ISSUER)).rejects.toThrow(ConfigurationError);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it.each(capabilities)('base row 12a: $name rejects a non-loopback HTTP endpoint', async ({ endpoint, run }) => {
+  it.each(capabilities)('$name rejects a non-loopback HTTP endpoint', async ({ endpoint, run }) => {
     const fetch = mockServer({ ...metadataFor(HTTPS_ISSUER), [endpoint]: metadataFor(HTTP_ISSUER)[endpoint] });
     await expect(run(HTTPS_ISSUER)).rejects.toThrow(ConfigurationError);
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([HTTPS_ISSUER + DISCOVERY_PATH]);
   });
 
   describe.each(['http://localhost:8080', 'http://127.0.0.1', 'http://[::1]:3000'])('loopback issuer %s', issuer => {
-    it.each(capabilities)('base row 12b: $name uses the advertised loopback endpoint', async ({ endpoint, run }) => {
+    it.each(capabilities)('$name uses the advertised loopback endpoint', async ({ endpoint, run }) => {
       const metadata = metadataFor(issuer);
       const fetch = mockServer(metadata);
       const result = await run(issuer);
@@ -166,7 +166,7 @@ describe('authorization server URLs', () => {
     });
   });
 
-  it('base row 12a: authenticate refuses an unsafe URL before opening the browser', async () => {
+  it('authenticate refuses an unsafe URL before opening the browser', async () => {
     const fetch = mockServer({ ...metadataFor(HTTPS_ISSUER), authorization_endpoint: HTTP_ISSUER + '/authorize' });
     const openBrowser = jest.fn();
     await expect(authenticate(HTTPS_ISSUER, { ...client, openBrowser })).rejects.toThrow(ConfigurationError);
@@ -178,14 +178,14 @@ describe('authorization server URLs', () => {
     (issuer: string, metadata: Metadata) => fetchUserInfo(issuer, 'token', { metadata }),
     (issuer: string, metadata: Metadata) => beginAuthorization(issuer, { ...client, metadata }),
     (issuer: string, metadata: Metadata) => exchangeAuthorizationCode(issuer, 'code', { ...client, codeVerifier: 'verifier', metadata }),
-  ])('base row 12: caller-supplied metadata does not bypass issuer validation (%#)', async run => {
+  ])('caller-supplied metadata does not bypass issuer validation (%#)', async run => {
     const fetch = mockServer(metadataFor(HTTPS_ISSUER));
     await expect(run(HTTP_ISSUER, metadataFor(HTTPS_ISSUER))).rejects.toThrow(ConfigurationError);
     await expect(run(HTTPS_ISSUER, { ...metadataFor(HTTPS_ISSUER), issuer: HTTP_ISSUER })).rejects.toThrow(ConfigurationError);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('base row 12a: a bad token endpoint is not cached as a discovery failure', async () => {
+  it('a bad token endpoint is not cached as a discovery failure', async () => {
     const metadata = metadataFor(HTTPS_ISSUER);
     const fetch = mockServer(metadata);
     fetch.mockResolvedValueOnce(Response.json({ ...metadata, token_endpoint: '' }));
@@ -198,7 +198,7 @@ describe('authorization server URLs', () => {
   });
 
   it.each(['', '/relative', 'ftp://localhost', 'http://localhost.example.com', 'http://128.0.0.1'])(
-    'base row 12: discovery rejects invalid issuer %p',
+    'discovery rejects invalid issuer %p',
     async issuer => {
       const fetch = mockServer(metadataFor(HTTPS_ISSUER));
       await expect(fetchAuthorizationServerMetadata(issuer)).rejects.toThrow(ConfigurationError);
@@ -206,7 +206,7 @@ describe('authorization server URLs', () => {
     },
   );
 
-  it('base row 12b: discovery allows any loopback IPv4 in 127.0.0.0/8', async () => {
+  it('discovery allows any loopback IPv4 in 127.0.0.0/8', async () => {
     const issuer = 'http://127.42.0.7';
     const metadata = metadataFor(issuer);
     const fetch = mockServer(metadata);
@@ -232,7 +232,7 @@ describe('authorization server URLs', () => {
     { name: 'authorization code exchange', run: capabilities[11]!.run, errorType: HTTPError, retryable: undefined },
     { name: 'refresh grant', run: capabilities[12]!.run, errorType: HTTPError, retryable: undefined },
     { name: 'authorization redirect', run: capabilities[13]!.run, errorType: HTTPError, retryable: undefined },
-  ])('base row 12c: $name rejects HTTP 302 on discovery with status 302 and does not follow it', async ({ run, errorType, retryable }) => {
+  ])('$name rejects HTTP 302 on discovery with status 302 and does not follow it', async ({ run, errorType, retryable }) => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       if (String(input) === HTTPS_ISSUER + DISCOVERY_PATH) {
         return Response.redirect(REDIRECT_TARGET, 302);
@@ -267,7 +267,7 @@ describe('authorization server URLs', () => {
     { ...capabilities[10]!, errorType: HTTPError, retryable: undefined },
     { ...capabilities[11]!, errorType: OAuthError, retryable: false },
     { ...capabilities[12]!, errorType: RefreshGrantError, retryable: false },
-  ])('base row 12c: $name rejects HTTP 302 on its endpoint with status 302 and does not follow it', async ({ endpoint, run, errorType, retryable }) => {
+  ])('$name rejects HTTP 302 on its endpoint with status 302 and does not follow it', async ({ endpoint, run, errorType, retryable }) => {
     const metadata = metadataFor(HTTPS_ISSUER);
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       if (String(input) === HTTPS_ISSUER + DISCOVERY_PATH) {
@@ -292,7 +292,7 @@ describe('authorization server URLs', () => {
     expect(fetch.mock.calls.every(([, init]) => init?.redirect === 'manual')).toBe(true);
   });
 
-  it('base row 12c: parseOAuthError ignores OAuth error bodies on 3xx statuses', () => {
+  it('parseOAuthError ignores OAuth error bodies on 3xx statuses', () => {
     expect(parseOAuthError(JSON.stringify({ error: 'temporarily_unavailable' }), 302)).toBeUndefined();
     expect(parseOAuthError(JSON.stringify({ error: 'invalid_request' }), 307)).toBeUndefined();
   });
@@ -312,7 +312,7 @@ describe('authorization server URLs', () => {
     { ...capabilities[11]!, errorType: OAuthError, retryable: false, errorCode: 'invalid_response' },
     { ...capabilities[12]!, errorType: RefreshGrantError, retryable: false, errorCode: 'invalid_response' },
   ])(
-    'base row 12c: $name rejects HTTP 302 with an OAuth error body without reading the body or following it',
+    '$name rejects HTTP 302 with an OAuth error body without reading the body or following it',
     async ({ endpoint, run, errorType, retryable, errorCode }) => {
       const metadata = metadataFor(HTTPS_ISSUER);
       let bodyRead = false;

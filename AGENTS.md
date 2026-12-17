@@ -62,17 +62,17 @@ Conventional commits: `type(scope): description`.
 
 - Fill in the Docs impact line from `.github/pull_request_template.md`: `none` only when nothing an SDK user can see changed, otherwise a keycardai/docs PR or a Linear issue for the docs work. PRs opened through the API or `gh pr create --body` don't get the template, so copy the section into the body.
 
-## Spec first
+## Public requirements
 
-- Behavior shared across the Keycard SDKs is defined in `keycardai/keycard-sdk-spec`. A contract change (new or changed operation, field, default, error, or wire format) starts as a spec PR there, then is implemented here against that spec's Unit Tests rows.
-- Changelogs in this repo cite the spec file and row being implemented (for example `specs/server-bearer-auth/bearer-token-verification-middleware.md (unit row 4)`). Do the same in PR descriptions.
+- Describe the required behavior inline in comments, tests, docs, changelogs, and PR descriptions. Do not reference non-public documents.
+- Name tests for the behavior they verify, not for a row number.
 
 ## Testing rule
 
 - Tests here are hermetic: jest suites next to the source (`*.test.ts`, `src/__tests__/`) with `fetch` stubbed or in-process local servers. No test may need a live Keycard zone or network.
 - Live coverage against real zones belongs to the eval in `keycardai/templates`, not this repo.
 - `packages/sdk` has no tests; the sibling floors job's export check is its only coverage.
-- **No encoded credentials in test source.** Build `Authorization: Basic …` values when the test runs with `basicAuth(id, secret)` or `basicCredentials(id, secret)` from `packages/<pkg>/test/authHeaders.ts` (or by base64-encoding the plain `id:secret`), never as precomputed base64 literals, including expected values in assertions. Where a spec row writes `base64("…")`, keep it as a call. Likewise build JWT-shaped `Authorization: Bearer …` values with `bearerJwt(header, payload?)` from the same file (or by base64url-encoding the JSON parts), never as `Bearer eyJ…` literals; plain word placeholders such as `Bearer valid-token` are fine. Secret scanning flags `Basic <base64>` and token-shaped `Bearer` literals even when the values are fake. The helper lives outside `src/` so it is not built or published; a package without one gets a copy (the floors job copies only the package's own directory, so tests can't import across packages).
+- **No encoded credentials in test source.** Build `Authorization: Basic …` values when the test runs with `basicAuth(id, secret)` or `basicCredentials(id, secret)` from `packages/<pkg>/test/authHeaders.ts` (or by base64-encoding the plain `id:secret`), never as precomputed base64 literals, including expected values in assertions. Likewise build JWT-shaped `Authorization: Bearer …` values with `bearerJwt(header, payload?)` from the same file (or by base64url-encoding the JSON parts), never as `Bearer eyJ…` literals; plain word placeholders such as `Bearer valid-token` are fine. Secret scanning flags `Basic <base64>` and token-shaped `Bearer` literals even when the values are fake. The helper lives outside `src/` so it is not built or published; a package without one gets a copy (the floors job copies only the package's own directory, so tests can't import across packages).
 
 ## Idioms and gotchas
 

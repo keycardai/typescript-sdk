@@ -3,7 +3,7 @@
 
 ## 0.46.3-keycardai-oauth (2026-12-16)
 - fix(oauth): strip Authorization on no-resource redirects (SDK-224) (#563)
-- test(oauth): cover an empty Basic user_id in row 43 (SDK-231) (#564)
+- test(oauth): cover an empty Basic user_id (SDK-231) (#564)
 
 ## 0.46.2-keycardai-oauth (2026-12-16)
 - fix(oauth): require HTTPS or loopback HTTP for authorization-server URLs (#562)
@@ -37,7 +37,7 @@
 
 
 - feat(oauth): token introspection in the bearer middleware (#468)
-- Adds the bearer introspection checker that @keycardai/express and @keycardai/cloudflare use, per bearer-token-verification-middleware spec-version 8 (spec#101, ID-882).
+- Adds the bearer introspection checker that @keycardai/express and @keycardai/cloudflare use, (ID-882).
 
 ## 0.42.0-keycardai-oauth (2026-11-26)
 
@@ -89,7 +89,6 @@ Co-authored-by: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.gith
 
 
 - feat(oauth): discover the application credential from the environment (SDK-6) (#424)
-- Implements keycardai/keycard-sdk-spec credential-discovery.md v2
 - Refs SDK-6
 - Co-authored-by: devin-ai-keycard <devin-ai@keycard.ai>
 Co-authored-by: Larry Osakwe <larry@keycard.ai>
@@ -154,10 +153,9 @@ TokenExchangeRequest from WorkersClientSecret and WorkersWebIdentity
 prints without subjectToken, actorToken, and clientAssertion.
 - ECO-529
 - Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-- * test(oauth): name printed tests by spec row, show aud, and print an actor token request
+- * test(oauth): show aud and print an actor token request
 - The printed AccessToken and mcp AuthInfo now carry aud from main, so the
-expected forms include it. Tests name spec rows 9, 38, and 27, and a row 27
-case prints a TokenExchangeRequest with subjectToken and actorToken.
+expected forms include it. A test prints a TokenExchangeRequest with subjectToken and actorToken.
 - ECO-529
 - * fix(eve): leave codeVerifier out of the printed resume state
 - interactive's KeycardResumeState prints without codeVerifier. The hook is
@@ -191,7 +189,6 @@ Co-authored-by: Larry Osakwe <23560354+Larry-Osakwe@users.noreply.github.com>
 
 - feat(oauth): actor token source on the token exchange client (SDK-99) (#426)
 - * feat(oauth): actor token source on the token exchange client (SDK-99)
-- Implements keycardai/keycard-sdk-spec token-exchange.md rows 23-26
 - Refs SDK-99
 - * fix(oauth): preserve workload token source receiver (SDK-99)
 - Refs SDK-99
@@ -211,7 +208,6 @@ Co-authored-by: Larry Osakwe <23560354+Larry-Osakwe@users.noreply.github.com>
 
 - feat(oauth): token revocation (ID-881) (#422)
 - * feat(oauth): token revocation (ID-881)
-- Implement specs/oauth-client/token-revocation.md (unit rows 1-15) and specs/oauth-client/authorization-server-discovery.md (unit rows 12-13).
 - Co-Authored-By: Larry Osakwe <larry@keycard.ai>
 - * fix(oauth): require HTTPS for token revocation
 - Co-Authored-By: Larry Osakwe <larry@keycard.ai>
@@ -227,7 +223,7 @@ Co-authored-by: Larry Osakwe <larry@keycard.ai>
 
 
 - fix(oauth): pace retries for cached metadata fetches (#396)
-- Pace discovery and JWKS retries in TokenEndpointResolver and JWKSOAuthKeyring per keycard-sdk-spec#142: honor Retry-After on 429 and 503, back off on 5xx and transport failures, and start no delay for a 429 without Retry-After. An oversized body (keycard-sdk-spec#141) follows its status: retryable on 200, 429 and 5xx, with no Retry-After since the body is discarded. Device discovery keeps no pacing state in TypeScript.
+- Pace discovery and JWKS retries in TokenEndpointResolver and JWKSOAuthKeyring to honor Retry-After on 429 and 503, back off on 5xx and transport failures, and start no delay for a 429 without Retry-After. An oversized body follows its status: retryable on 200, 429 and 5xx, with no Retry-After since the body is discarded. Device discovery keeps no pacing state in TypeScript.
 - Co-authored-by: Larry Osakwe <23560354+Larry-Osakwe@users.noreply.github.com>
 
 ## 0.35.2-keycardai-oauth (2026-11-25)
@@ -237,7 +233,7 @@ Co-authored-by: Larry Osakwe <larry@keycard.ai>
 - * fix(oauth): cap decoded authorization-server responses at 1 MiB
 - Co-Authored-By: Larry Osakwe <larry@keycard.ai>
 - * test(oauth): cover oversized 200 and 400 device polls in poll until done
-- Device row 36: after slow_down, an oversized 200 or 400 returns invalid_response directly, without a DevicePollError or interval (keycard-sdk-spec#141).
+- After slow_down, an oversized 200 or 400 returns invalid_response directly, without a DevicePollError or interval.
 - ---------
 - Co-authored-by: devin-ai-keycard <devin-ai@keycard.ai>
 Co-authored-by: Larry Osakwe <larry@keycard.ai>
@@ -248,7 +244,7 @@ Co-authored-by: Larry Osakwe <23560354+Larry-Osakwe@users.noreply.github.com>
 
 - fix(oauth): reject pre-discovered metadata for another issuer (#394)
 - The device grant operations and refreshAuthorization now compare metadata.issuer with the issuer argument, ignoring a trailing slash, and throw ConfigurationError on a mismatch before client authentication or any request. On a match the credential still gets the issuer argument as supplied.
-- Implements keycard-sdk-spec#140, specs/oauth-client/device-authorization.md unit row 35 and the base rule for a caller-supplied issuer and metadata. SDK-124.
+- SDK-124.
 - Co-authored-by: devin-ai-keycard <devin-ai@keycard.ai>
 Co-authored-by: Larry Osakwe <larry@keycard.ai>
 
@@ -266,7 +262,7 @@ Co-authored-by: Larry Osakwe <larry@keycard.ai>
 - * fix(oauth)!: reject request client IDs with Basic token exchange
 - Co-Authored-By: Larry Osakwe <larry@keycard.ai>
 - * fix(oauth): throw ConfigurationError for a request clientId with Basic token exchange
-- Resolve the issuer as options.issuer or the client's issuer before the guard, so a multi-zone ClientSecret without a per-call issuer is rejected before discovery too (keycard-sdk-spec#138).
+- Resolve the issuer as options.issuer or the client's issuer before the guard, so a multi-zone ClientSecret without a per-call issuer is rejected before discovery too.
 - ---------
 - Co-authored-by: devin-ai-keycard <devin-ai@keycard.ai>
 Co-authored-by: Larry Osakwe <larry@keycard.ai>
@@ -276,7 +272,7 @@ Co-authored-by: Larry Osakwe <23560354+Larry-Osakwe@users.noreply.github.com>
 
 
 - fix(oauth): exchangeToken sends an assertion credential's prepared client authentication (#391)
-- When a credential has no shared secret for the issuer and the request carries no client assertion, exchangeToken takes clientAssertion, clientAssertionType and clientId from the credential's prepareTokenExchangeRequest, resolving one issuer (options.issuer or the client's issuer) for both Basic and assertion authentication (keycard-sdk-spec#137).
+- When a credential has no shared secret for the issuer and the request carries no client assertion, exchangeToken takes clientAssertion, clientAssertionType and clientId from the credential's prepareTokenExchangeRequest, resolving one issuer (options.issuer or the client's issuer) for both Basic and assertion authentication.
 - Co-authored-by: Larry Osakwe <23560354+Larry-Osakwe@users.noreply.github.com>
 
 ## 0.33.0-keycardai-oauth (2026-11-25)
@@ -426,8 +422,7 @@ read the body as is, so a timeout there is not reported as malformed JSON.
 - `device_authorization_endpoint` is typed in discovery metadata.
 - Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - * feat(oauth): pollDeviceToken discovers when metadata is not set
-- `pollDeviceToken` takes an issuer or metadata, as the spec's poll inputs
-say. Without `metadata`, each call discovers it first, the same way
+- `pollDeviceToken` takes an issuer or metadata. Without `metadata`, each call discovers it first, the same way
 `requestDeviceAuthorization` does. A caller that polls in its own loop
 passes `metadata` so it does not discover on every poll. A failed
 discovery throws `DeviceGrantError` `invalid_response`.
@@ -614,13 +609,13 @@ Co-authored-by: Larry Osakwe <larry@keycard.ai>
 
 
 - feat(oauth): token-endpoint discovery failures are not sticky
-- Implements keycard-sdk-spec's metadata-failures-are-not-sticky contract for the TS token clients, mirroring go-sdk #45 (ECO-366). TokenExchangeClient and ClientCredentialsClient stored the discovery promise before it settled and never cleared it on rejection, so one transient failure rejected every later call for the client's lifetime. Both now share a TokenEndpointResolver: success cached for discoveryTtlMs (1 hour default), deterministic failures (4xx except 429, issuer mismatch, malformed metadata, missing token_endpoint) remembered for at most negativeTtlMs (1 minute default, capped by discoveryTtlMs, 0 disables), transients never cached. The shared fetch is bounded by an internal timeout, never a caller's signal. Discovery failures surface as TokenEndpointDiscoveryError carrying retryable, converging with the ECO-360 classification work.
+- Token clients no longer cache transient metadata failures (ECO-366). TokenExchangeClient and ClientCredentialsClient stored the discovery promise before it settled and never cleared it on rejection, so one transient failure rejected every later call for the client's lifetime. Both now share a TokenEndpointResolver: success cached for discoveryTtlMs (1 hour default), deterministic failures (4xx except 429, issuer mismatch, malformed metadata, missing token_endpoint) remembered for at most negativeTtlMs (1 minute default, capped by discoveryTtlMs, 0 disables), transients never cached. The shared fetch is bounded by an internal timeout, never a caller's signal. Discovery failures surface as TokenEndpointDiscoveryError carrying retryable, converging with the ECO-360 classification work.
 
 ## 0.23.0-keycardai-oauth (2026-09-05)
 
 
 - feat(oauth): expose the caller identity claims on the auth context
-- AccessToken gains sub, subProfile, and keycardAppId, populated by TokenVerifier from the verified claims; @keycardai/express inherits them on req.auth with no source change, and @keycardai/cloudflare's AuthInfo carries subProfile and keycardAppId beside its existing subject. Implements the field set from keycard-sdk-spec specs/server-bearer-auth/bearer-token-verification-middleware.md (unit row 4), ruby-sdk #24 as the conforming reference. The Keycard claims are optional and undefined on tokens from other issuers, so non-Keycard tokens still verify.
+- AccessToken gains sub, subProfile, and keycardAppId, populated by TokenVerifier from the verified claims; @keycardai/express inherits them on req.auth with no source change, and @keycardai/cloudflare's AuthInfo carries subProfile and keycardAppId beside its existing subject. The Keycard claims are optional and undefined on tokens from other issuers, so non-Keycard tokens still verify.
 
 ## 0.22.0-keycardai-oauth (2026-08-31)
 
@@ -658,9 +653,8 @@ field serialized as client_id.
 - EKSWorkloadIdentity becomes a deprecated subclass over FileTokenSource
 with unchanged signature and EKS-only env discovery. Its failures are
 now typed WorkloadIdentity{Configuration,Runtime}Error (Error
-subclasses) instead of plain Error, aligning the error taxonomy with
-the spec.
-- Implements the workload-identity spec (keycard-sdk-spec#39). ECO-111.
+subclasses) instead of plain Error.
+- ECO-111.
 - * refactor(oauth): rename IdentityTokenSource from SubjectTokenSource
 - The source returns the platform-issued OIDC identity token, which the
 credential attaches as the client assertion. Naming it a subject token
@@ -782,7 +776,7 @@ discovered token endpoint to build the assertion before exchanging.
 matching the Python default. When storageDir is omitted, fall back to ./mcp_keys
 if it exists and ./server_keys does not, so an existing deployment keeps its keys
 after upgrade. An explicit storageDir is unaffected.
-- Part of the web-identity spec default-storage-directory row (ECO-39).
+- ECO-39.
 
 ## 0.10.0-keycardai-oauth (2026-06-11)
 
@@ -804,7 +798,7 @@ strings on all three construction shapes (two-arg, tuple, multi-zone dict).
 Python rejects empty credentials at construction; this brings TypeScript to
 parity so a misconfigured credential fails fast rather than producing a token
 request the authorization server will reject.
-- Part of the client-secret spec construction-validation row (ECO-38).
+- ECO-38.
 
 ## 0.9.0-keycardai-oauth (2026-06-11)
 
@@ -997,7 +991,7 @@ discovered token endpoint to build the assertion before exchanging.
 matching the Python default. When storageDir is omitted, fall back to ./mcp_keys
 if it exists and ./server_keys does not, so an existing deployment keeps its keys
 after upgrade. An explicit storageDir is unaffected.
-- Part of the web-identity spec default-storage-directory row (ECO-39).
+- ECO-39.
 
 ## 0.10.0-keycardai-oauth (2026-06-11)
 
@@ -1019,7 +1013,7 @@ strings on all three construction shapes (two-arg, tuple, multi-zone dict).
 Python rejects empty credentials at construction; this brings TypeScript to
 parity so a misconfigured credential fails fast rather than producing a token
 request the authorization server will reject.
-- Part of the client-secret spec construction-validation row (ECO-38).
+- ECO-38.
 
 ## 0.9.0-keycardai-oauth (2026-06-11)
 
