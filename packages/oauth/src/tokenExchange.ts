@@ -6,7 +6,7 @@ import { basicAuthorization } from "./basicAuthorization.js";
 import { buildSubstituteUserToken } from "./jwt/substituteUser.js";
 import { omitWhenPrinted } from "./printed.js";
 import { assertAuthorizationServerUrl } from "./origin.js";
-import { DEFAULT_FETCH_TIMEOUT_MS, TokenEndpointResolver, type TokenEndpointCacheOptions } from "./tokenEndpoint.js";
+import { DEFAULT_FETCH_TIMEOUT_MS, TokenEndpointResolver, type TokenEndpointOptions } from "./tokenEndpoint.js";
 import {
   fetchIdentityToken,
   validateIdentityTokenSource,
@@ -88,7 +88,7 @@ export interface TokenResponse {
   method?: unknown;
 }
 
-export interface TokenExchangeClientOptions extends TokenEndpointCacheOptions {
+export interface TokenExchangeClientOptions extends TokenEndpointOptions {
   clientId?: string;
   clientSecret?: string;
   /**
@@ -202,8 +202,16 @@ export class TokenExchangeClient {
   #tokenEndpoint: TokenEndpointResolver;
   #fetchTimeoutMs: number;
 
-  constructor(issuer: string, options?: TokenExchangeClientOptions) {
-    this.#issuer = issuer;
+  /** Creates a client for an explicit issuer, optionally with pre-discovered metadata. */
+  constructor(issuer: string, options?: TokenExchangeClientOptions);
+  /**
+   * Creates a client from options containing an issuer, pre-discovered metadata, or both.
+   * If no issuer is supplied, the metadata issuer is used. The caller refreshes supplied metadata.
+   */
+  constructor(options: TokenExchangeClientOptions & ({ issuer: string } | (Required<Pick<TokenEndpointOptions, "metadata">> & { issuer?: string })));
+  constructor(issuerOrOptions: string | (TokenExchangeClientOptions & { issuer?: string }), options?: TokenExchangeClientOptions) {
+    const issuer = typeof issuerOrOptions === "string" ? issuerOrOptions : issuerOrOptions.issuer;
+    if (typeof issuerOrOptions !== "string") options = issuerOrOptions;
     this.#clientId = options?.clientId;
     this.#clientSecret = options?.clientSecret;
     this.#credential = options?.credential;
@@ -214,6 +222,7 @@ export class TokenExchangeClient {
     this.#actor = actor;
     this.#fetchTimeoutMs = options?.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.#tokenEndpoint = new TokenEndpointResolver(issuer, options);
+    this.#issuer = this.#tokenEndpoint.issuer;
   }
 
   async exchangeToken(
@@ -312,7 +321,7 @@ export class TokenExchangeClient {
       const prepared = await this.#credential.prepareTokenExchangeRequest(
         subjectToken,
         req.resource,
-        { tokenEndpoint, issuer: req.issuer },
+        { tokenEndpoint, issuer: req.issuer ?? this.#issuer },
       );
       request = { ...prepared, subjectToken, resource: req.resource };
     }
