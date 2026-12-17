@@ -85,7 +85,7 @@ describe("requireBearerAuth introspection", () => {
     return { handler, send: (token: string) => supertest(app).get("/mcp").set("Authorization", `Bearer ${token}`) };
   }
 
-  it("row 18, live row 3 analogue: introspects the presented token with the resource owner credential", async () => {
+  it("introspects the presented token with the resource owner credential", async () => {
     const { calls } = stubZone();
     const route = protectedRoute(options);
     const token = await signToken();
@@ -94,7 +94,7 @@ describe("requireBearerAuth introspection", () => {
     expect(route.handler).toHaveBeenCalledTimes(1);
   });
 
-  it("row 18: uses the verified issuer from a prebuilt verifier", async () => {
+  it("uses the verified issuer from a prebuilt verifier", async () => {
     const { calls, transport, fetchSpy } = stubZone();
     const introspectionFetch = jest.fn(transport);
     const verifier = new JWTOAuthTokenVerifier(new JWKSOAuthKeyring(), { issuers: issuer, resourceIdentifier });
@@ -111,7 +111,7 @@ describe("requireBearerAuth introspection", () => {
     expect(route.handler).toHaveBeenCalledTimes(1);
   });
 
-  it("row 19, live row 5 analogue: rejects an inactive token whose matching audience is later", async () => {
+  it("rejects an inactive token whose matching audience is later", async () => {
     const { calls } = stubZone([() => Response.json({ active: false })]);
     const route = protectedRoute(options);
     const token = await signToken(["https://other-app.example.com", resourceIdentifier]);
@@ -127,7 +127,7 @@ describe("requireBearerAuth introspection", () => {
     ["invalid_client", () => Response.json({ error: "invalid_client" }, { status: 401 })],
     ["server_error", () => Response.json({ error: "server_error" }, { status: 500 })],
     ["malformed response", () => Response.json({ active: "yes" })],
-  ] as const)("row 20: maps %s failure to 503 without a challenge", async (_name, fail) => {
+  ] as const)("maps %s failure to 503 without a challenge", async (_name, fail) => {
     const { calls } = stubZone([fail]);
     const route = protectedRoute(options);
     const token = await signToken();
@@ -137,7 +137,7 @@ describe("requireBearerAuth introspection", () => {
     expect(route.handler).not.toHaveBeenCalled();
   });
 
-  it("row 20: maps discovery without an introspection endpoint to 503", async () => {
+  it("maps discovery without an introspection endpoint to 503", async () => {
     const { fetchSpy } = stubZone([], false);
     const route = protectedRoute(options);
     const response = await route.send(await signToken()).expect(503, { error: "temporarily_unavailable" });
@@ -146,7 +146,7 @@ describe("requireBearerAuth introspection", () => {
     expect(route.handler).not.toHaveBeenCalled();
   });
 
-  it("row 21: skips introspection for an invalid token or when disabled", async () => {
+  it("skips introspection for an invalid token or when disabled", async () => {
     const { calls } = stubZone();
     const invalid = protectedRoute(options);
     await invalid.send(await signToken("urn:other")).expect(401).expect("WWW-Authenticate", /invalid_token/);
@@ -160,7 +160,7 @@ describe("requireBearerAuth introspection", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("row 22, live row 4 analogue: checks the same token again after session revocation", async () => {
+  it("checks the same token again after session revocation", async () => {
     const { calls } = stubZone([() => Response.json({ active: true }), () => Response.json({ active: false })]);
     const route = protectedRoute(options);
     const token = await signToken();
@@ -170,7 +170,7 @@ describe("requireBearerAuth introspection", () => {
     expect(route.handler).toHaveBeenCalledTimes(1);
   });
 
-  it("row 23: rejects missing, unauthenticating and unkeyed multi-zone credentials at construction", () => {
+  it("rejects missing, unauthenticating and unkeyed multi-zone credentials at construction", () => {
     const withoutAuthentication = {
       getAuth: () => null,
       prepareTokenExchangeRequest: credential.prepareTokenExchangeRequest,
@@ -193,7 +193,7 @@ describe("requireBearerAuth introspection", () => {
       .toThrow("introspectionTimeoutMs must be a positive integer");
   });
 
-  it("row 24: selects issuer-keyed credentials and fails closed for an unconfigured zone", async () => {
+  it("selects issuer-keyed credentials and fails closed for an unconfigured zone", async () => {
     const { calls } = stubZone();
     const route = protectedRoute({
       issuers: "https://keycard.cloud", resourceIdentifiersByZone: { a: resourceIdentifier, b: resourceIdentifier },
@@ -210,10 +210,10 @@ describe("requireBearerAuth introspection", () => {
   });
 
   it.each([
-    { row: "25", outcome: () => Response.json({ active: true }), status: 403, error: "insufficient_scope" },
-    { row: "25a", outcome: () => Response.json({ active: false }), status: 401, error: "invalid_token" },
-    { row: "25b", outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
-  ])("row $row: resolves token activity before checking scopes", async ({ outcome, status, error }) => {
+    { name: "active token lacks scope", outcome: () => Response.json({ active: true }), status: 403, error: "insufficient_scope" },
+    { name: "inactive token takes precedence", outcome: () => Response.json({ active: false }), status: 401, error: "invalid_token" },
+    { name: "upstream error takes precedence", outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
+  ])("$name: resolves token activity before checking scopes", async ({ outcome, status, error }) => {
     const { calls } = stubZone([outcome]);
     const route = protectedRoute({ ...options, requiredScopes: ["read"] });
     const response = await route.send(await signToken()).expect(status);

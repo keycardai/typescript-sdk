@@ -42,7 +42,7 @@ describe('revokeToken', () => {
     return revokeToken(ISSUER, token, options);
   }
 
-  it('token revocation row 1: posts only the token, default hint and public client ID to the discovered endpoint', async () => {
+  it('posts only the token, default hint and public client ID to the discovered endpoint', async () => {
     transport.mockResolvedValueOnce(Response.json(METADATA));
 
     await revokeToken(ISSUER, TOKEN, { ...options, metadata: undefined });
@@ -57,7 +57,7 @@ describe('revokeToken', () => {
     expect(post.form).toEqual({ token: TOKEN, token_type_hint: 'refresh_token', client_id: CLIENT_ID });
   });
 
-  it('token revocation row 2: uses HTTP Basic rather than a duplicate client ID in the form', async () => {
+  it('uses HTTP Basic rather than a duplicate client ID in the form', async () => {
     await revokeToken(ISSUER, TOKEN, { ...options, clientSecret: 'secret+value' });
 
     const post = request();
@@ -65,7 +65,7 @@ describe('revokeToken', () => {
     expect(post.form).toEqual({ token: TOKEN, token_type_hint: 'refresh_token' });
   });
 
-  it('token revocation row 3: merges credential auth and signs the zone issuer as the sole audience', async () => {
+  it('merges credential auth and signs the zone issuer as the sole audience', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oauth-revocation-'));
     try {
       const credential = new WebIdentity({ clientId: CLIENT_ID, storageDir: dir });
@@ -96,14 +96,14 @@ describe('revokeToken', () => {
     }
   });
 
-  it('token revocation row 4: sends an explicit hint unchanged', async () => {
+  it('sends an explicit hint unchanged', async () => {
     await revokeToken(ISSUER, TOKEN, { ...options, tokenTypeHint: 'custom/type' });
 
     expect(request().form.token_type_hint).toBe('custom/type');
   });
 
   it.each(['known', 'unknown', 'expired', 'invalid', 'already-revoked'])(
-    'token revocation row 5: succeeds without parsing an empty HTTP 200 for a %s token',
+    'succeeds without parsing an empty HTTP 200 for a %s token',
     async (token) => {
       const response = new Response(null, { status: 200 });
       const json = jest.spyOn(response, 'json');
@@ -116,7 +116,7 @@ describe('revokeToken', () => {
     },
   );
 
-  it('token revocation row 5a: rejects HTTP 204', async () => {
+  it('rejects HTTP 204', async () => {
     transport.mockResolvedValueOnce(new Response(null, { status: 204 }));
 
     const failure = revokeToken(ISSUER, TOKEN, options);
@@ -124,14 +124,14 @@ describe('revokeToken', () => {
     await expect(failure).rejects.toMatchObject({ status: 204 });
   });
 
-  it('token revocation row 6a: rejects a non-loopback HTTP issuer without discovery', async () => {
+  it('rejects a non-loopback HTTP issuer without discovery', async () => {
     await expect(revokeToken('http://zone.example.com', TOKEN, {
       ...options, metadata: undefined,
     })).rejects.toThrow(ConfigurationError);
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it('token revocation row 6: rejects discovered metadata without an endpoint and never tries a fallback path', async () => {
+  it('rejects discovered metadata without an endpoint and never tries a fallback path', async () => {
     transport.mockResolvedValueOnce(Response.json({ issuer: ISSUER }));
 
     await expect(revokeToken(ISSUER, TOKEN, { ...options, metadata: undefined })).rejects.toThrow(ConfigurationError);
@@ -147,7 +147,7 @@ describe('revokeToken', () => {
     expect(String(transport.mock.calls[0]![0])).toBe(`${ISSUER}/.well-known/oauth-authorization-server`);
   });
 
-  it('token revocation row 6b: rejects a non-loopback HTTP endpoint advertised by discovery before sending the token or secret', async () => {
+  it('rejects a non-loopback HTTP endpoint advertised by discovery before sending the token or secret', async () => {
     transport.mockResolvedValueOnce(Response.json({
       issuer: ISSUER,
       revocation_endpoint: 'http://zone.example.com/custom/revoke',
@@ -161,7 +161,7 @@ describe('revokeToken', () => {
   });
 
   it.each(['http://localhost', 'http://127.0.0.1'])(
-    'token revocation row 6c: sends revocation to a loopback HTTP endpoint on %s',
+    'sends revocation to a loopback HTTP endpoint on %s',
     async issuer => {
       const endpoint = issuer + '/revoke';
       transport.mockResolvedValueOnce(Response.json({ issuer, revocation_endpoint: endpoint }));
@@ -184,7 +184,7 @@ describe('revokeToken', () => {
     { status: 401, code: 'invalid_client', description: 'Client authentication failed', retryable: false },
     { status: 400, code: 'invalid_grant', description: 'Token belongs to another client', retryable: true },
     { status: 400, code: 'unsupported_token_type', description: 'Token type not supported', retryable: true },
-  ])('token revocation row 7: preserves $code, description, reason and status with retryable $retryable', async ({ status, code, description, retryable }) => {
+  ])('preserves $code, description, reason and status with retryable $retryable', async ({ status, code, description, retryable }) => {
     const failure = oauthFailure(status, code, description);
 
     await expect(failure).rejects.toBeInstanceOf(OAuthError);
@@ -192,7 +192,7 @@ describe('revokeToken', () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
-  it('token revocation row 8: reports a retryable transport failure without a hidden retry', async () => {
+  it('reports a retryable transport failure without a hidden retry', async () => {
     const cause = new TypeError('connection refused');
     transport.mockRejectedValueOnce(cause);
     const failure = revokeToken(ISSUER, TOKEN, options);
@@ -202,7 +202,7 @@ describe('revokeToken', () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
-  it('token revocation row 8: reports a retryable HTTP 503 without a hidden retry', async () => {
+  it('reports a retryable HTTP 503 without a hidden retry', async () => {
     transport.mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
     const failure = revokeToken(ISSUER, TOKEN, options);
 
@@ -226,35 +226,35 @@ describe('revokeToken', () => {
     { name: 'a credential without client authentication', auth: { credential: credentialWithoutAuth } },
     { name: 'a secret without a client ID', auth: { clientSecret: 'secret' } },
     { name: 'no client ID or credential', auth: {} },
-  ])('token revocation row 9: rejects $name before discovery', async ({ auth }) => {
+  ])('rejects $name before discovery', async ({ auth }) => {
     await expect(revokeToken(ISSUER, TOKEN, { ...auth, fetch: transport })).rejects.toThrow(ConfigurationError);
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it('token revocation row 10: uses supplied metadata without discovering the issuer', async () => {
+  it('uses supplied metadata without discovering the issuer', async () => {
     await revokeToken(undefined, TOKEN, options);
 
     expect(transport).toHaveBeenCalledTimes(1);
     expect(request().url).toBe(ENDPOINT);
   });
 
-  it.each(['', undefined])('token revocation row 11: rejects a missing or empty token (%p) before discovery', async (token) => {
+  it.each(['', undefined])('rejects a missing or empty token (%p) before discovery', async (token) => {
     await expect(revokeToken(ISSUER, token!, { ...options, metadata: undefined })).rejects.toThrow(ConfigurationError);
     expect(transport).not.toHaveBeenCalled();
   });
 
   it.each(['invalid_grant', 'unsupported_token_type'])(
-    'token revocation row 12: %s is retryable per the base table',
+    '%s is retryable',
     async (code) => {
       await expect(oauthFailure(400, code, 'Token cannot be revoked')).rejects.toMatchObject({ retryable: true });
     },
   );
 
   it.each([
-    { row: 13, description: 'Exchanged access token with act', claims: { iss: ISSUER, sid: 'session', act: { sub: 'actor' } } },
-    { row: 14, description: 'Access token without sid', claims: { iss: ISSUER } },
-    { row: 15, description: 'Recognized token type from another issuer', claims: { iss: 'https://other.example.com', sid: 'session' } },
-  ])('token revocation row $row: HTTP 400 for $description yields unsupported_token_type', async ({ description, claims }) => {
+    { description: 'Exchanged access token with act', claims: { iss: ISSUER, sid: 'session', act: { sub: 'actor' } } },
+    { description: 'Access token without sid', claims: { iss: ISSUER } },
+    { description: 'Recognized token type from another issuer', claims: { iss: 'https://other.example.com', sid: 'session' } },
+  ])('HTTP 400 for $description yields unsupported_token_type', async ({ description, claims }) => {
     const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'at+jwt' })).toString('base64url');
     const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
     const token = `${header}.${payload}.signature`;

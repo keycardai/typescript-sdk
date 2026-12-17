@@ -35,7 +35,7 @@ describe('introspectToken', () => {
     };
   }
 
-  it('token introspection row 1: posts the token to the discovered endpoint with HTTP Basic authentication', async () => {
+  it('posts the token to the discovered endpoint with HTTP Basic authentication', async () => {
     transport.mockResolvedValueOnce(Response.json(METADATA));
 
     await introspectToken(ISSUER, TOKEN, { ...options, metadata: undefined });
@@ -50,7 +50,7 @@ describe('introspectToken', () => {
     expect(post.form).toEqual({ token: TOKEN });
   });
 
-  it('token introspection row 2: sends the credential headers and a JWT assertion with the issuer as its sole audience', async () => {
+  it('sends the credential headers and a JWT assertion with the issuer as its sole audience', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oauth-introspection-'));
     try {
       const credential = new WebIdentity({ clientId: CLIENT_ID, storageDir: dir });
@@ -79,7 +79,7 @@ describe('introspectToken', () => {
     }
   });
 
-  it('token introspection row 3: types active access-token claims and parses scopes', async () => {
+  it('types active access-token claims and parses scopes', async () => {
     const claims = {
       active: true, token_type: 'Bearer', iss: ISSUER, sub: 'subject', client_id: CLIENT_ID,
       aud: ['https://api.example.com', ISSUER], scope: 'read  write', sid: 'session', jti: 'token-id',
@@ -96,7 +96,7 @@ describe('introspectToken', () => {
   });
 
   it.each([{ active: false }, { active: false, scope: 'read', sub: 'subject' }])(
-    'token introspection row 4: returns only active: false for an inactive token',
+    'returns only active: false for an inactive token',
     async (body) => {
       transport.mockResolvedValueOnce(Response.json(body));
       await expect(introspectToken(ISSUER, TOKEN, options)).resolves.toEqual({ active: false });
@@ -104,7 +104,7 @@ describe('introspectToken', () => {
   );
 
   it.each([undefined, 'http://zone.example.com/introspect', 'not a URL'])(
-    'token introspection row 5: rejects a missing or unusable endpoint (%p) without a path fallback',
+    'rejects a missing or unusable endpoint (%p) without a path fallback',
     async (endpoint) => {
       transport.mockResolvedValueOnce(Response.json({ issuer: ISSUER, introspection_endpoint: endpoint }));
 
@@ -117,7 +117,7 @@ describe('introspectToken', () => {
   it.each([
     { status: 401, code: 'invalid_client', description: 'Authentication failed', retryable: false },
     { status: 400, code: 'invalid_request', description: 'Malformed request', retryable: true },
-  ])('token introspection row 6: preserves HTTP $status $code and its retryability', async ({ status, code, description, retryable }) => {
+  ])('preserves HTTP $status $code and its retryability', async ({ status, code, description, retryable }) => {
     transport.mockResolvedValueOnce(Response.json({
       error: code, error_description: description, reason: 'server_reason',
     }, { status }));
@@ -131,7 +131,7 @@ describe('introspectToken', () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
-  it('token introspection row 7: reports a retryable transport failure without retrying', async () => {
+  it('reports a retryable transport failure without retrying', async () => {
     const cause = new TypeError('connection refused');
     transport.mockRejectedValueOnce(cause);
 
@@ -142,7 +142,7 @@ describe('introspectToken', () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
-  it('token introspection row 7: reports a retryable HTTP 503 without retrying', async () => {
+  it('reports a retryable HTTP 503 without retrying', async () => {
     transport.mockResolvedValueOnce(new Response('Unavailable', { status: 503, headers: { 'Retry-After': '5' } }));
 
     const failure = introspectToken(ISSUER, TOKEN, options);
@@ -152,7 +152,7 @@ describe('introspectToken', () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
-  it('token introspection row 7: preserves a retryable OAuth server_error without retrying', async () => {
+  it('preserves a retryable OAuth server_error without retrying', async () => {
     transport.mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 500 }));
 
     const failure = introspectToken(ISSUER, TOKEN, options);
@@ -163,7 +163,7 @@ describe('introspectToken', () => {
   });
 
   it.each(['', '{', '{}', '{"active":"false"}'])(
-    'token introspection row 8: reports an invalid response for body %p',
+    'reports an invalid response for body %p',
     async (body) => {
       transport.mockResolvedValueOnce(new Response(body));
 
@@ -174,7 +174,7 @@ describe('introspectToken', () => {
     },
   );
 
-  it('token introspection row 9: requests the same token twice without caching its status', async () => {
+  it('requests the same token twice without caching its status', async () => {
     transport.mockResolvedValueOnce(Response.json({ active: true }));
 
     await expect(introspectToken(ISSUER, TOKEN, options)).resolves.toEqual({ active: true });
@@ -193,26 +193,26 @@ describe('introspectToken', () => {
     });
   });
 
-  it('token introspection row 10: uses supplied metadata without discovering the issuer', async () => {
+  it('uses supplied metadata without discovering the issuer', async () => {
     await introspectToken(undefined, TOKEN, options);
 
     expect(transport).toHaveBeenCalledTimes(1);
     expect(request().url).toBe(ENDPOINT);
   });
 
-  it('token introspection row 5a: rejects a non-loopback HTTP issuer before discovery', async () => {
+  it('rejects a non-loopback HTTP issuer before discovery', async () => {
     await expect(introspectToken('http://zone.example.com', TOKEN, { ...options, metadata: undefined })).rejects.toThrow(ConfigurationError);
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it('token introspection row 5a: rejects caller-supplied metadata with a non-loopback HTTP issuer', async () => {
+  it('rejects caller-supplied metadata with a non-loopback HTTP issuer', async () => {
     const metadata = { ...METADATA, issuer: 'http://zone.example.com' };
 
     await expect(introspectToken(undefined, TOKEN, { ...options, metadata })).rejects.toThrow(ConfigurationError);
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it('token introspection row 5a: rejects an advertised non-loopback HTTP endpoint before sending the token', async () => {
+  it('rejects an advertised non-loopback HTTP endpoint before sending the token', async () => {
     transport.mockResolvedValueOnce(Response.json({
       issuer: ISSUER, introspection_endpoint: 'http://zone.example.com/introspect',
     }));
@@ -221,7 +221,7 @@ describe('introspectToken', () => {
   });
 
   it.each(['http://localhost', 'http://127.0.0.1'])(
-    'token introspection row 5b: sends introspection to a loopback HTTP endpoint on %s',
+    'sends introspection to a loopback HTTP endpoint on %s',
     async issuer => {
       const endpoint = issuer + '/introspect';
       transport.mockResolvedValueOnce(Response.json({ issuer, introspection_endpoint: endpoint }));
@@ -241,7 +241,7 @@ describe('introspectToken', () => {
     expect(request().url).toBe(ENDPOINT);
   });
 
-  it('token introspection row 11: rejects credentials without client authentication before discovery', async () => {
+  it('rejects credentials without client authentication before discovery', async () => {
     const credential: ApplicationCredential = {
       getAuth: () => null,
       prepareTokenExchangeRequest: jest.fn<ApplicationCredential['prepareTokenExchangeRequest']>(),
@@ -251,12 +251,12 @@ describe('introspectToken', () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it.each(['', undefined])('token introspection row 12: rejects a missing or empty token (%p) before discovery', async (token) => {
+  it.each(['', undefined])('rejects a missing or empty token (%p) before discovery', async (token) => {
     await expect(introspectToken(ISSUER, token!, { ...options, metadata: undefined })).rejects.toThrow(ConfigurationError);
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it('token introspection row 13: types the issuer and preserves unknown claims', async () => {
+  it('types the issuer and preserves unknown claims', async () => {
     const claims = {
       active: true, iss: ISSUER, act: { sub: 'actor' }, sub_profile: 'user',
       auth_time: 1_700_000_000, keycard_app_id: 'application',
@@ -271,7 +271,7 @@ describe('introspectToken', () => {
     expect(result).toEqual(claims);
   });
 
-  it('token introspection row 14: returns an active refresh token without a token type', async () => {
+  it('returns an active refresh token without a token type', async () => {
     const claims = { active: true, aud: ISSUER, sub: 'user', sid: 'session' };
     transport.mockResolvedValueOnce(Response.json(claims));
 
@@ -282,7 +282,7 @@ describe('introspectToken', () => {
   });
 
   it.each([' custom/type+value ', '', undefined])(
-    'token introspection row 15: sends the hint %p unchanged when set and omits it otherwise',
+    'sends the hint %p unchanged when set and omits it otherwise',
     async (tokenTypeHint) => {
       await introspectToken(ISSUER, TOKEN, { ...options, tokenTypeHint });
 

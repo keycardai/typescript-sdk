@@ -31,7 +31,7 @@ function expectDiscoveryError(
   }));
 }
 
-describe("discoverCredential (credential-discovery.md v3)", () => {
+describe("discoverCredential", () => {
   let dir: string;
 
   beforeEach(() => {
@@ -49,13 +49,13 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     return path;
   }
 
-  it("row 1: builds a ClientSecret from the client id and secret", () => {
+  it("builds a ClientSecret from the client id and secret", () => {
     const credential = discoverCredential({ env: clientEnv });
     expect(credential).toBeInstanceOf(ClientSecret);
     expect(credential.getAuth()).toEqual({ clientId: "test-app", clientSecret: "test-secret" });
   });
 
-  it("row 2: each token-file variable builds a WorkloadIdentity without a client id", async () => {
+  it("each token-file variable builds a WorkloadIdentity without a client id", async () => {
     for (const name of DEFAULT_FILE_TOKEN_ENV_VARS) {
       const credential = discoverCredential({ env: { [name]: tokenFile(name, name) } });
       expect(credential).toBeInstanceOf(WorkloadIdentity);
@@ -65,15 +65,15 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     }
   });
 
-  it("row 3: rejects an environment without credentials", () => {
+  it("rejects an environment without credentials", () => {
     expectDiscoveryError({}, "absent", [], "No Keycard application credential");
   });
 
-  it("row 4: rejects a client secret without an id", () => {
+  it("rejects a client secret without an id", () => {
     expectDiscoveryError({ KEYCARD_CLIENT_SECRET: "test-secret" }, "incomplete", [], "KEYCARD_CLIENT_ID");
   });
 
-  it("row 5: reports ambiguity between client secret and workload identity", () => {
+  it("reports ambiguity between client secret and workload identity", () => {
     expectDiscoveryError(
       { ...clientEnv, [tokenVar]: tokenFile() },
       "ambiguous",
@@ -82,7 +82,7 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     );
   });
 
-  it("row 6: selects among all three configured types and accepts the workload identity alias", () => {
+  it("selects among all three configured types and accepts the workload identity alias", () => {
     const env = { ...clientEnv, [tokenVar]: tokenFile(), [storageVar]: dir };
     for (const [type, credentialClass] of [
       ["client_secret", ClientSecret],
@@ -98,7 +98,7 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     }
   });
 
-  it("row 7: lists the canonical credential types for an unknown selector", () => {
+  it("lists the canonical credential types for an unknown selector", () => {
     expectDiscoveryError(
       { [selector]: "unknown" },
       "unknown_type",
@@ -107,11 +107,11 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     );
   });
 
-  it("row 8: rejects an unknown selector even with a valid client secret", () => {
+  it("rejects an unknown selector even with a valid client secret", () => {
     expectDiscoveryError({ ...clientEnv, [selector]: "unknown" }, "unknown_type", ["client_secret"]);
   });
 
-  it("row 9: cannot select client_secret without the secret", () => {
+  it("cannot select client_secret without the secret", () => {
     expectDiscoveryError(
       { KEYCARD_CLIENT_ID: "test-app", [selector]: "client_secret" },
       "not_satisfiable",
@@ -120,11 +120,11 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     );
   });
 
-  it("row 10: cannot select workload_identity without a token file", () => {
+  it("cannot select workload_identity without a token file", () => {
     expectDiscoveryError({ [selector]: "workload_identity" }, "not_satisfiable", [], tokenVar);
   });
 
-  it("row 11: attaches a client id to workload identity without a secret", async () => {
+  it("attaches a client id to workload identity without a secret", async () => {
     const credential = discoverCredential({
       env: { KEYCARD_CLIENT_ID: "test-app", [tokenVar]: tokenFile() },
     });
@@ -134,11 +134,11 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
       .resolves.toMatchObject({ clientAssertion: "test-token", clientId: "test-app" });
   });
 
-  it("row 12: treats a client id alone as absent", () => {
+  it("treats a client id alone as absent", () => {
     expectDiscoveryError({ KEYCARD_CLIENT_ID: "test-app" }, "absent", []);
   });
 
-  it("row 13: uses the first token file in discovery order with the alias", async () => {
+  it("uses the first token file in discovery order with the alias", async () => {
     const credential = discoverCredential({
       env: {
         AWS_WEB_IDENTITY_TOKEN_FILE: tokenFile("aws", "aws-token"),
@@ -151,14 +151,14 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
       .resolves.toMatchObject({ clientAssertion: "keycard-token" });
   });
 
-  it("row 14: delegates missing and empty token-file validation", () => {
+  it("delegates missing and empty token-file validation", () => {
     for (const path of [join(dir, "missing"), tokenFile("empty", "")]) {
       expect(() => discoverCredential({ env: { [tokenVar]: path } }))
         .toThrow(WorkloadIdentityConfigurationError);
     }
   });
 
-  it("row 15: uses the explicit mapping instead of the process environment", () => {
+  it("uses the explicit mapping instead of the process environment", () => {
     jest.replaceProperty(process, "env", {
       ...process.env,
       KEYCARD_CLIENT_ID: "process-id",
@@ -171,7 +171,7 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     expect(credential.getAuth()).toEqual({ clientId: "test-app", clientSecret: "test-secret" });
   });
 
-  it("row 16: stores the WebIdentity key under the supplied server name", async () => {
+  it("stores the WebIdentity key under the supplied server name", async () => {
     const credential = discoverCredential({ env: { [storageVar]: dir }, webIdentityServerName: "payments-api" });
     expect(credential).toBeInstanceOf(WebIdentity);
     const identity = credential as WebIdentity;
@@ -180,15 +180,15 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     expect(existsSync(join(dir, "payments-api.pem"))).toBe(true);
   });
 
-  it("row 17: builds a WebIdentity without a server name", () => {
+  it("builds a WebIdentity without a server name", () => {
     expect(discoverCredential({ env: { [storageVar]: dir } })).toBeInstanceOf(WebIdentity);
   });
 
-  it("row 18: reports ambiguity between client secret and web identity", () => {
+  it("reports ambiguity between client secret and web identity", () => {
     expectDiscoveryError({ ...clientEnv, [storageVar]: dir }, "ambiguous", ["client_secret", "web_identity"], selector);
   });
 
-  it("row 19: reports ambiguity between workload identity and web identity", () => {
+  it("reports ambiguity between workload identity and web identity", () => {
     expectDiscoveryError(
       { [tokenVar]: tokenFile(), [storageVar]: dir },
       "ambiguous",
@@ -197,7 +197,7 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     );
   });
 
-  it("row 20: uses WebIdentity's default storage directory for the web_identity selector", async () => {
+  it("uses WebIdentity's default storage directory for the web_identity selector", async () => {
     const cwd = process.cwd();
     process.chdir(dir);
     try {
@@ -213,7 +213,7 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     }
   });
 
-  it("row 21: builds a WebIdentity from the explicit directory despite process credentials", async () => {
+  it("builds a WebIdentity from the explicit directory despite process credentials", async () => {
     jest.replaceProperty(process, "env", { ...process.env, ...clientEnv });
     const credential = discoverCredential({ env: { [storageVar]: dir }, webIdentityServerName: "named-server" });
     expect(credential).toBeInstanceOf(WebIdentity);
@@ -221,12 +221,12 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     expect(existsSync(join(dir, "named-server.pem"))).toBe(true);
   });
 
-  it("row 22: reports an absent configuration error with no resolvable types for an empty mapping", () => {
+  it("reports an absent configuration error with no resolvable types for an empty mapping", () => {
     expectDiscoveryError({}, "absent", []);
     expect(() => discoverCredential({ env: {} })).toThrow(ConfigurationError);
   });
 
-  it("row 23: attaches the client id to inferred and explicitly selected WebIdentity credentials", async () => {
+  it("attaches the client id to inferred and explicitly selected WebIdentity credentials", async () => {
     const cwd = process.cwd();
     process.chdir(dir);
     try {
@@ -246,7 +246,7 @@ describe("discoverCredential (credential-discovery.md v3)", () => {
     }
   });
 
-  it("row 24: discovers inferred and explicitly selected WebIdentity credentials with an unset or empty id", () => {
+  it("discovers inferred and explicitly selected WebIdentity credentials with an unset or empty id", () => {
     for (const selection of [{ [storageVar]: dir }, { [selector]: "web_identity" }]) {
       for (const clientId of [{}, { KEYCARD_CLIENT_ID: "" }]) {
         const credential = discoverCredential({ env: { ...selection, ...clientId } });

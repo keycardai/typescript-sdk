@@ -7,8 +7,6 @@ import { JWTVerifier } from './verifier.js';
 type MlDsa = 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87';
 type AkpJwk = { kty: 'AKP'; kid: string; alg: MlDsa; pub: string };
 
-// Companion access-token signatures and public keys from keycard-sdk-spec
-// specs/jwt-jwks/vectors/ml-dsa.json at 4f2eb972.
 const vectors = JSON.parse(readFileSync(new URL('./ml-dsa.test-vectors.json', import.meta.url), 'utf8')) as {
   claims: { iss: string; sub: string; aud: string; exp: number; iat: number; client_id: string };
   clock: number;
@@ -85,10 +83,10 @@ async function signToken(alg: 'RS256' | 'ES256', kid: string, key: CryptoKey): P
 
 describe('JWT Signing and Verification v2', () => {
   nativeIt.each([
-    ['17a', 'ML-DSA-44'],
-    ['17b', 'ML-DSA-65'],
-    ['17c', 'ML-DSA-87'],
-  ] as const)('row %s: verifies the %s access token with its AKP key (JWKS row 24)', async (_, alg) => {
+    'ML-DSA-44',
+    'ML-DSA-65',
+    'ML-DSA-87',
+  ] as const)('verifies the %s access token with its AKP key', async (alg) => {
     const jwk = vectors[alg].jwk;
     const fetch = serveJwks({ ...rsaJwk, kid: 'rsa' }, jwk);
     const keyring = new JWKSOAuthKeyring();
@@ -99,7 +97,7 @@ describe('JWT Signing and Verification v2', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  nativeIt('row 18: rejects a bit flip in the ML-DSA-65 signature', async () => {
+  nativeIt('rejects a bit flip in the ML-DSA-65 signature', async () => {
     serveJwks(ml65.jwk);
     const verifier = new JWTVerifier(new JWKSOAuthKeyring(), { ...verifierOptions, algorithms: ['ML-DSA-65'] });
     const tampered = Buffer.from(ml65.signature, 'base64url');
@@ -108,7 +106,7 @@ describe('JWT Signing and Verification v2', () => {
       .rejects.toThrow(InvalidTokenError);
   });
 
-  nativeIt('row 19: rejects an allowed ML-DSA-44 key returned for ML-DSA-65', async () => {
+  nativeIt('rejects an allowed ML-DSA-44 key returned for ML-DSA-65', async () => {
     serveJwks(ml44.jwk);
     const key = await new JWKSOAuthKeyring().key(ISSUER, ml44.jwk.kid, 'ML-DSA-44');
     const lookup = jest.fn(async () => key);
@@ -120,14 +118,14 @@ describe('JWT Signing and Verification v2', () => {
     expect(lookup).toHaveBeenCalledWith(ISSUER, ml65.jwk.kid, 'ML-DSA-65');
   });
 
-  it('row 20: rejects ML-DSA-65 before key lookup by default (JWKS row 22)', async () => {
+  it('rejects ML-DSA-65 before key lookup by default', async () => {
     const lookup = jest.fn<() => Promise<CryptoKey>>();
     const verifier = new JWTVerifier({ key: lookup }, verifierOptions);
     await expect(verifier.verify(mlToken('ML-DSA-65'))).rejects.toThrow(InvalidTokenError);
     expect(lookup).not.toHaveBeenCalled();
   });
 
-  it('row 21: verifies an ES256 JWT with an opt-in P-256 key', async () => {
+  it('verifies an ES256 JWT with an opt-in P-256 key', async () => {
     const kid = 'ec';
     serveJwks({ ...ecJwk, kid });
     const keyring = new JWKSOAuthKeyring();
@@ -149,7 +147,7 @@ describe('JWT Signing and Verification v2', () => {
 });
 
 describe('JWKS Caching v8', () => {
-  nativeIt('row 23b: different verifier allowlists reuse a mixed set with a shared kid', async () => {
+  nativeIt('different verifier allowlists reuse a mixed set with a shared kid', async () => {
     const kid = ml44.jwk.kid;
     const fetch = serveJwks(ml44.jwk, { ...rsaJwk, kid });
     const keyring = new JWKSOAuthKeyring();
@@ -161,7 +159,7 @@ describe('JWKS Caching v8', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  nativeIt('row 23c: a cached ML-DSA-44 key cannot satisfy an ML-DSA-65 lookup', async () => {
+  nativeIt('a cached ML-DSA-44 key cannot satisfy an ML-DSA-65 lookup', async () => {
     const fetch = serveJwks(ml44.jwk);
     const keyring = new JWKSOAuthKeyring({ jwksRefetchCooldownMs: 0 });
     await expect(keyring.key(ISSUER, ml44.jwk.kid, 'ML-DSA-44')).resolves.toMatchObject({
@@ -171,7 +169,7 @@ describe('JWKS Caching v8', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('row 23d: an ES256 lookup cannot use a P-384 key that omits alg', async () => {
+  it('an ES256 lookup cannot use a P-384 key that omits alg', async () => {
     const { publicKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign', 'verify']);
     const { alg, ...jwk } = await crypto.subtle.exportKey('jwk', publicKey);
     serveJwks({ ...jwk, kid: 'p384' });
@@ -179,12 +177,12 @@ describe('JWKS Caching v8', () => {
   });
 
   it.each([
-    ['25: malformed pub', { pub: '*' }],
-    ['26: unimplemented alg', { alg: 'ML-DSA-999' }],
+    ['malformed pub', { pub: '*' }],
+    ['unimplemented alg', { alg: 'ML-DSA-999' }],
     ['AKP pub of the wrong size', { pub: 'AQ' }],
     ['AKP with no alg', { alg: undefined }],
     ['AKP with priv', { priv: null }],
-  ] as const)('row %s is skipped without losing RSA keys', async (_, overrides) => {
+  ] as const)('%s is skipped without losing RSA keys', async (_, overrides) => {
     const fetch = serveJwks({ ...ml65.jwk, ...overrides }, { ...rsaJwk, kid: 'rsa' });
     const keyring = new JWKSOAuthKeyring();
     await expect(keyring.key(ISSUER, 'rsa', 'RS256')).resolves.toMatchObject({
