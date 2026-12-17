@@ -10,6 +10,7 @@ import {
 } from './credentialPlacement.js';
 import { CredentialPlacementError, type CredentialPlacementReason } from './errors.js';
 import { deserializeTokenResponse, type TokenResponse } from './tokenExchange.js';
+import { basicAuth } from '../test/authHeaders.js';
 
 // The rows of the Credential Placement spec, specs/oauth-client/credential-placement.md
 // in keycard-sdk-spec. A case for a spec row starts its title with the row.
@@ -49,12 +50,12 @@ describe('tokenPresentation', () => {
       { accessToken: 't', tokenType: 'bearer', method: { in: 'header', name: 'X-API-Key' } },
       { headers: { authorization: 'Bearer t' } },
     ],
-    ['row 5: Basic', { accessToken: 'pw', tokenType: 'Basic', userId: 'svc' }, { headers: { authorization: 'Basic c3ZjOnB3' } }],
+    ['row 5: Basic', { accessToken: 'pw', tokenType: 'Basic', userId: 'svc' }, { headers: { authorization: basicAuth('svc', 'pw') } }],
     // RFC 7617 section 2: base64 over the UTF-8 bytes.
     [
       'Basic with non-ASCII user_id and password',
       { accessToken: 'pässwörd', tokenType: 'Basic', userId: 'josé' },
-      { headers: { authorization: 'Basic am9zw6k6cMOkc3N3w7ZyZA==' } },
+      { headers: { authorization: basicAuth('josé', 'pässwörd') } },
     ],
     ['row 6: API key in a header', apiKey({ in: 'header', name: 'X-API-Key' }), { headers: { 'x-api-key': 'k' } }],
     ['row 7: API key in Authorization', apiKey({ in: 'header', name: 'authorization' }), { headers: { authorization: 'k' } }],
@@ -210,6 +211,7 @@ describe('tokenPresentation', () => {
       'invalid_credential',
     ],
     ['row 43: Basic without user_id', { accessToken: SECRET, tokenType: 'Basic' }, 'invalid_credential'],
+    ['row 43: Basic with an empty user_id', { accessToken: SECRET, tokenType: 'Basic', userId: '' }, 'invalid_credential'],
     ['row 43: Basic with a colon in user_id', { accessToken: SECRET, tokenType: 'Basic', userId: 'a:b' }, 'invalid_credential'],
     ['row 44: empty key', apiKey({ in: 'header', name: 'X-API-Key' }, ''), 'invalid_credential'],
     ['empty Bearer token', { accessToken: '', tokenType: 'Bearer' }, 'invalid_credential'],
@@ -267,7 +269,9 @@ describe('tokenPresentation', () => {
     expect(placementError.reason).toBe(reason);
     expect(placementError.retryable).toBe(false);
     expect(placementError.message).not.toContain(SECRET);
-    if (typeof token?.userId === 'string') expect(placementError.message).not.toContain(token.userId);
+    if (typeof token?.userId === 'string' && token.userId.length > 0) {
+      expect(placementError.message).not.toContain(token.userId);
+    }
   });
 
   it('refuses a missing token response', () => {

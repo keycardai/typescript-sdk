@@ -31,6 +31,8 @@
 
 import { createHash } from "node:crypto";
 import { JWKSOAuthKeyring, JWTVerifier } from "@keycardai/oauth";
+import { ConfigurationError } from "@keycardai/oauth/errors";
+import { requireAlgorithmSupport } from "./algorithmSupport.js";
 import { HTTPException, isStudioUser } from "@langchain/langgraph-sdk/auth";
 import type { Auth, AuthFilters } from "@langchain/langgraph-sdk/auth";
 import { OWNER_KEY, SUBJECT_TOKEN_FIELD } from "./servedCaller.js";
@@ -61,6 +63,8 @@ export interface ZoneAuthenticatorOptions {
    * zone's JWKS. Tests pass a stub so the suite needs no zone and no network.
    */
   verify?: VerifyToken;
+  /** Signature algorithms accepted by the default verifier. */
+  algorithms?: readonly string[];
 }
 
 /** What the hook returns: the verified caller, plus the bearer they sent. */
@@ -119,10 +123,11 @@ function bearer(request: Request): string | null {
 }
 
 /** Verify against the zone's JWKS, audienced at this agent's resource. */
-function zoneVerify(zoneUrl: string, resource: string): VerifyToken {
+function zoneVerify(zoneUrl: string, resource: string, algorithms?: readonly string[]): VerifyToken {
   const verifier = new JWTVerifier(new JWKSOAuthKeyring(), {
     issuers: [zoneUrl],
     audiences: [resource],
+    ...(algorithms === undefined ? {} : { algorithms }),
   });
 
   return async (token: string): Promise<VerifiedCaller> => {
@@ -150,9 +155,10 @@ function zoneVerify(zoneUrl: string, resource: string): VerifyToken {
  * the middleware can read the caller's token from
  * (`identitySource: "auth_user"`).
  *
- * Every rejection, including an unexpected failure inside verification, is a
- * 401 carrying a `WWW-Authenticate: Bearer` challenge that names the zone's
- * metadata URL, so a client learns where to sign in.
+ * Bearer authentication failures, including unexpected verification failures,
+ * return a 401 with a `WWW-Authenticate: Bearer` challenge naming the zone's
+ * metadata URL. If the configured `algorithms` require ML-DSA support that the
+ * runtime lacks, the hook returns 503 with "Bearer verifier is unavailable".
  */
 export function zoneAuthenticator(
   options: ZoneAuthenticatorOptions,
@@ -165,14 +171,23 @@ export function zoneAuthenticator(
       "zoneAuthenticator requires a resource (the token audience)",
     );
   }
+  if (options.verify !== undefined && options.algorithms !== undefined) {
+    throw new ConfigurationError("Configure algorithms on the custom verifier instead");
+  }
   // Zone tokens carry no trailing slash in their issuer, and the verifier
   // matches issuers exactly, so a slash on the configured zoneUrl would reject
   // every token while the challenge names a correct-looking URL.
   const zoneUrl = trimTrailingSlashes(options.zoneUrl);
   const metadata = metadataUrl(zoneUrl);
-  let verify = options.verify;
+  let verify = options.algorithms === undefined
+    ? options.verify
+    : zoneVerify(zoneUrl, options.resource, options.algorithms);
+  const checkAlgorithms = requireAlgorithmSupport(options.algorithms);
 
   return async (request: Request): Promise<ZoneAuthUser> => {
+    if (checkAlgorithms && !(await checkAlgorithms())) {
+      throw new HTTPException(503, { message: "Bearer verifier is unavailable" });
+    }
     const token = bearer(request);
     if (token === null) {
       throw challenge(

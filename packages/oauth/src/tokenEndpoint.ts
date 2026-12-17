@@ -1,6 +1,7 @@
 import { fetchAuthorizationServerMetadata } from "./discovery.js";
-import { HTTPError, OAuthError, ResponseBodyTooLargeError, TokenEndpointDiscoveryError } from "./errors.js";
+import { ConfigurationError, HTTPError, OAuthError, ResponseBodyTooLargeError, TokenEndpointDiscoveryError } from "./errors.js";
 import { isTransientMetadataFailure, MetadataRetry } from "./metadataRetry.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 
 export const DEFAULT_DISCOVERY_TTL_MS = 60 * 60 * 1000;
 export const DEFAULT_NEGATIVE_TTL_MS = 60 * 1000;
@@ -76,6 +77,7 @@ export class TokenEndpointResolver {
       });
       tokenEndpoint = metadata.token_endpoint;
     } catch (cause) {
+      if (cause instanceof ConfigurationError) throw cause;
       throw this.#store(
         new TokenEndpointDiscoveryError(
           `Failed to discover token endpoint for "${this.#issuer}": ${describe(cause)}`,
@@ -84,7 +86,7 @@ export class TokenEndpointResolver {
       );
     }
 
-    if (!tokenEndpoint) {
+    if (tokenEndpoint === undefined) {
       throw this.#store(
         new TokenEndpointDiscoveryError(
           `Authorization server "${this.#issuer}" does not advertise a token_endpoint`,
@@ -93,6 +95,7 @@ export class TokenEndpointResolver {
       );
     }
 
+    assertAuthorizationServerUrl(tokenEndpoint, "token_endpoint");
     this.#cached = { endpoint: tokenEndpoint, expiresAt: Date.now() + this.#discoveryTtlMs };
     this.#retry.reset();
     return tokenEndpoint;
@@ -115,7 +118,7 @@ function isDeterministicDiscoveryFailure(cause: unknown): boolean {
     return !cause.retryable;
   }
   if (cause instanceof HTTPError) {
-    return cause.status !== undefined && cause.status >= 400 && cause.status < 500 && cause.status !== 429;
+    return cause.status !== undefined && !isTransientMetadataFailure(cause);
   }
   return cause instanceof OAuthError || !isTransientMetadataFailure(cause);
 }

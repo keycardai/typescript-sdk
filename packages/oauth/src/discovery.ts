@@ -1,6 +1,7 @@
 import { requestSignal } from "./requestSignal.js";
 import { z } from "zod";
 import { ConfigurationError, HTTPError, OAuthError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { discardResponseBody, readResponseText } from "./responseBody.js";
 
 const OAuthAuthorizationServerMetadataSchema = z.looseObject({
@@ -34,6 +35,7 @@ export async function fetchAuthorizationServerMetadata(
   issuer: string,
   options?: { signal?: AbortSignal; timeoutMs?: number; fetch?: typeof globalThis.fetch },
 ): Promise<OAuthAuthorizationServerMetadata> {
+  assertAuthorizationServerUrl(issuer, "Authorization server issuer");
   const issuerURL = new URL(issuer);
   let path = issuerURL.pathname;
   if (path.endsWith("/")) {
@@ -42,7 +44,7 @@ export async function fetchAuthorizationServerMetadata(
 
   const url = new URL(`/.well-known/oauth-authorization-server${path}`, issuer);
   const fetchMetadata = options?.fetch ?? globalThis.fetch;
-  const response = await fetchMetadata(url, { signal: requestSignal(options?.signal, options?.timeoutMs) });
+  const response = await fetchMetadata(url, { signal: requestSignal(options?.signal, options?.timeoutMs), redirect: "manual" });
   if (!response.ok) {
     discardResponseBody(response);
     throw new HTTPError(
@@ -75,7 +77,8 @@ export async function fetchAuthorizationServerMetadata(
     );
   }
 
-  // Compare ignoring a trailing slash, matching the Python SDK.
+  assertAuthorizationServerUrl(metadata.issuer, "Authorization server metadata issuer");
+  // Compare ignoring a trailing slash.
   if (metadata.issuer.replace(/\/$/, "") !== issuer.replace(/\/$/, "")) {
     throw new OAuthError(
       "issuer_mismatch",
@@ -96,9 +99,11 @@ export function assertMetadataIssuer(
   metadata: OAuthAuthorizationServerMetadata,
   operation: string,
 ): void {
+  assertAuthorizationServerUrl(issuer, `${operation}: issuer`);
   if (typeof metadata.issuer !== "string" || !metadata.issuer) {
     throw new ConfigurationError(`${operation}: the metadata has no issuer`);
   }
+  assertAuthorizationServerUrl(metadata.issuer, `${operation}: metadata issuer`);
   if (metadata.issuer.replace(/\/$/, "") !== issuer.replace(/\/$/, "")) {
     throw new ConfigurationError(
       `${operation}: issuer ${JSON.stringify(issuer)} does not match the metadata issuer ${JSON.stringify(metadata.issuer)}`,

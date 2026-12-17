@@ -4,10 +4,11 @@ import base64url from "./base64url.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
 import { ConfigurationError, OAuthError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { readResponseText } from "./responseBody.js";
+import { tokenEndpointError } from "./tokenEndpointError.js";
 import { requireClientAuthentication, type ApplicationCredential, type ClientAuthenticator } from "./credentials.js";
 import { deserializeTokenResponse, type TokenResponse } from "./tokenExchange.js";
-import { tokenEndpointError } from "./tokenEndpointError.js";
 
 // =============================================================================
 // PKCE primitives (RFC 7636)
@@ -126,6 +127,10 @@ export async function exchangeAuthorizationCode(
     credential = requireClientAuthentication(options.credential, "exchangeAuthorizationCode");
   }
 
+  if (options.metadata) {
+    assertAuthorizationServerUrl(issuer, "exchangeAuthorizationCode: issuer");
+    assertAuthorizationServerUrl(options.metadata.issuer, "Authorization server metadata issuer");
+  }
   const metadata = options.metadata ?? await fetchAuthorizationServerMetadata(issuer, {
     signal: options.signal,
     timeoutMs: options.timeoutMs,
@@ -135,6 +140,7 @@ export async function exchangeAuthorizationCode(
       `Authorization server "${issuer}" does not advertise a token_endpoint`,
     );
   }
+  assertAuthorizationServerUrl(metadata.token_endpoint, "token_endpoint");
 
   const params = new URLSearchParams();
   params.set("grant_type", "authorization_code");
@@ -158,6 +164,7 @@ export async function exchangeAuthorizationCode(
 
   const response = await fetch(metadata.token_endpoint, {
     method: "POST",
+    redirect: "manual",
     headers,
     body: params.toString(),
     signal: requestSignal(options.signal, options.timeoutMs),
@@ -209,6 +216,7 @@ export function buildAuthorizeUrl(
   authorizationEndpoint: string,
   params: AuthorizeUrlParams,
 ): string {
+  assertAuthorizationServerUrl(authorizationEndpoint, "authorization_endpoint");
   const url = new URL(authorizationEndpoint);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", params.clientId);

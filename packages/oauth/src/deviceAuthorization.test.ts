@@ -436,7 +436,7 @@ describe('device authorization grant', () => {
       expect(calls).toHaveLength(0);
     });
 
-    const badEndpoints = ['not a url', 'ftp://zone.example.com/token', '/oauth/2/token'];
+    const badEndpoints = ['not a url', 'ftp://zone.example.com/token', '/oauth/2/token', 'http://zone.example.com/token'];
     const endpointCases = [
       ...badEndpoints.map((endpoint) => ({
         op: 'requestDeviceAuthorization',
@@ -459,15 +459,26 @@ describe('device authorization grant', () => {
     ];
 
     // fetch throws TypeError for these URLs. That must not be reported as a retryable network error.
-    it.each(endpointCases)('$op with $field $endpoint', async ({ run, endpoint, field }) => {
+    it.each(endpointCases)('row 30: $op with $field $endpoint', async ({ run, field }) => {
       const calls = mockFetch({});
 
       const error = await run({}).catch((e) => e);
 
       expect(error).toBeInstanceOf(ConfigurationError);
       expect(error.message).toBe(
-        `Authorization server "${ISSUER}" advertises a ${field} that is not an http or https URL: ${JSON.stringify(endpoint)}`,
+        `${field} must be an absolute HTTPS URL or an HTTP URL on a loopback host`,
       );
+      expect(calls).toHaveLength(0);
+    });
+
+    it.each([
+      { name: 'pollDeviceToken', run: pollDeviceToken },
+      { name: 'waitForDeviceToken', run: waitForDeviceToken },
+    ])('row 30: $name with no token_endpoint sends nothing', async ({ run }) => {
+      const calls = mockFetch({});
+      await expect(run(ISSUER, {
+        clientId: 'c', authorization: authorization(), metadata: { issuer: ISSUER, device_authorization_endpoint: DEVICE_ENDPOINT },
+      })).rejects.toThrow(ConfigurationError);
       expect(calls).toHaveLength(0);
     });
 
@@ -643,13 +654,13 @@ describe('device authorization grant', () => {
       expect(calls.map((c) => c.url)).toEqual([DISCOVERY_URL]);
     });
 
-    it.each(operations)('$name with an issuer that is not an http or https URL throws ConfigurationError and sends nothing', async ({ name, run }) => {
+    it.each(operations)('$name with an invalid issuer URL throws ConfigurationError and sends nothing', async ({ name, run }) => {
       const calls = mockFetch({});
 
       const error = await run('not a url', {}).catch((e) => e);
 
       expect(error).toBeInstanceOf(ConfigurationError);
-      expect(error.message).toBe(`${name}: issuer "not a url" is not an http or https URL`);
+      expect(error.message).toBe(`${name}: issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host`);
       expect(calls).toHaveLength(0);
     });
   });
@@ -848,6 +859,44 @@ describe('device authorization grant', () => {
       expect(error).toMatchObject({ errorCode: code, retryable, status: 400 });
       expect(calls).toHaveLength(2);
     });
+
+    it.each(['authorization_pending', 'slow_down'])(
+      'base row 12c: stops after one poll on HTTP 302 with %s body without reading the body or following the redirect',
+      async (code) => {
+        const clock = new FakeClock();
+        let bodyRead = false;
+        const encoded = new TextEncoder().encode(JSON.stringify({ error: code }));
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              bodyRead = true;
+              controller.enqueue(encoded);
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        const redirect = new Response(stream, {
+          status: 302,
+          headers: { Location: 'https://other.example.com/token', 'Content-Type': 'application/json' },
+        });
+        const calls = mockFetch({ polls: [() => redirect, token] });
+
+        const error = await waitForDeviceToken(ISSUER, {
+          clientId: 'c',
+          authorization: authorization(),
+          metadata: METADATA,
+          clock,
+        }).catch((e) => e);
+
+        expect(error).toBeInstanceOf(DeviceGrantError);
+        expect(error).toMatchObject({ errorCode: 'invalid_response', status: 302, retryable: false });
+        expect(bodyRead).toBe(false);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.url).toBe(TOKEN_ENDPOINT);
+        expect(calls[0]!.init?.redirect).toBe('manual');
+      },
+    );
 
     // expiresAt is 12 seconds after the start.
     it.each([

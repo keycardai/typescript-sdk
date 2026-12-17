@@ -58,6 +58,10 @@ Conventional commits: `type(scope): description`.
 - Merge-triggered and manual bumps on both release lines share the `release-main` concurrency group in `bump-package.yml`. Active runs are not canceled, and up to 100 runs can queue. Once a run starts, it fetches the target branch and release tags before planning from the current tip and the ranges recorded in those tags. Tag-triggered npm publishes run separately so a bump can wait for a preceding package to appear on npm.
 - Never hand-edit `version` in `package.json` or `.cz.toml`, or any `CHANGELOG.md`. `cz bump` owns them and `check-drift` fails CI on a mismatch. Forced increments go through the Bump Package Version workflow (`workflow_dispatch`).
 
+## Pull requests
+
+- Fill in the Docs impact line from `.github/pull_request_template.md`: `none` only when nothing an SDK user can see changed, otherwise a keycardai/docs PR or a Linear issue for the docs work. PRs opened through the API or `gh pr create --body` don't get the template, so copy the section into the body.
+
 ## Spec first
 
 - Behavior shared across the Keycard SDKs is defined in `keycardai/keycard-sdk-spec`. A contract change (new or changed operation, field, default, error, or wire format) starts as a spec PR there, then is implemented here against that spec's Unit Tests rows.
@@ -68,6 +72,7 @@ Conventional commits: `type(scope): description`.
 - Tests here are hermetic: jest suites next to the source (`*.test.ts`, `src/__tests__/`) with `fetch` stubbed or in-process local servers. No test may need a live Keycard zone or network.
 - Live coverage against real zones belongs to the eval in `keycardai/templates`, not this repo.
 - `packages/sdk` has no tests; the sibling floors job's export check is its only coverage.
+- **No encoded credentials in test source.** Build `Authorization: Basic …` values when the test runs with `basicAuth(id, secret)` or `basicCredentials(id, secret)` from `packages/<pkg>/test/authHeaders.ts` (or by base64-encoding the plain `id:secret`), never as precomputed base64 literals, including expected values in assertions. Where a spec row writes `base64("…")`, keep it as a call. Likewise build JWT-shaped `Authorization: Bearer …` values with `bearerJwt(header, payload?)` from the same file (or by base64url-encoding the JSON parts), never as `Bearer eyJ…` literals; plain word placeholders such as `Bearer valid-token` are fine. Secret scanning flags `Basic <base64>` and token-shaped `Bearer` literals even when the values are fake. The helper lives outside `src/` so it is not built or published; a package without one gets a copy (the floors job copies only the package's own directory, so tests can't import across packages).
 
 ## Idioms and gotchas
 

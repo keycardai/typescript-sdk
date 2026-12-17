@@ -1,4 +1,5 @@
 import { ConfigurationError, OAuthError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { readResponseText } from "./responseBody.js";
 import { tokenEndpointError } from "./tokenEndpointError.js";
 import { providesClientAuthentication, type ApplicationCredential } from "./credentials.js";
@@ -92,6 +93,7 @@ export class ClientCredentialsClient {
   ): Promise<TokenResponse> {
     const credential = request?.clientAssertion ? undefined : this.#credential;
     const issuer = options?.issuer ?? this.#issuer;
+    assertAuthorizationServerUrl(issuer, "Client credentials issuer");
     const authenticator = credential && providesClientAuthentication(credential)
       ? credential
       : undefined;
@@ -120,6 +122,7 @@ export class ClientCredentialsClient {
 
     const response = await fetch(tokenEndpoint, {
       method: "POST",
+      redirect: "manual",
       headers,
       body: body.toString(),
       signal: AbortSignal.timeout(this.#fetchTimeoutMs),

@@ -1,10 +1,11 @@
 import { ConfigurationError, HTTPError, OAuthError, ResponseBodyTooLargeError } from "./errors.js";
 import { readResponseText } from "./responseBody.js";
-import { tokenEndpointError } from "./tokenEndpointError.js";
+import { isRedirectStatus, tokenEndpointError } from "./tokenEndpointError.js";
 import type { ApplicationCredential } from "./credentials.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { buildSubstituteUserToken } from "./jwt/substituteUser.js";
 import { omitWhenPrinted } from "./printed.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { DEFAULT_FETCH_TIMEOUT_MS, TokenEndpointResolver, type TokenEndpointCacheOptions } from "./tokenEndpoint.js";
 import {
   fetchIdentityToken,
@@ -220,6 +221,8 @@ export class TokenExchangeClient {
     options?: ExchangeOptions,
   ): Promise<TokenResponse> {
     const issuer = options?.issuer ?? this.#issuer;
+    assertAuthorizationServerUrl(issuer, "Token exchange issuer");
+    if (options?.issuer !== undefined) assertAuthorizationServerUrl(this.#issuer, "Token exchange discovery issuer");
     const basicAuth = request.clientAssertion ? null : this.#resolveBasicAuth(issuer);
     if (basicAuth && request.clientId) {
       throw new ConfigurationError("Token exchange clientId cannot be sent with HTTP Basic");
@@ -251,15 +254,18 @@ export class TokenExchangeClient {
 
     const signal = AbortSignal.timeout(this.#fetchTimeoutMs);
     let response: Response;
-    let bodyText: string;
+    let bodyText = "";
     try {
       response = await fetch(tokenEndpoint, {
         method: "POST",
+        redirect: "manual",
         headers,
         body: body.toString(),
         signal,
       });
-      bodyText = await readResponseText(response);
+      if (!isRedirectStatus(response.status)) {
+        bodyText = await readResponseText(response);
+      }
     } catch (cause) {
       if (cause instanceof ResponseBodyTooLargeError) {
         throw cause;
@@ -272,7 +278,11 @@ export class TokenExchangeClient {
     }
 
     if (!response.ok) {
-      throw await tokenEndpointError(response, "Token exchange", bodyText);
+      throw await tokenEndpointError(
+        response,
+        "Token exchange",
+        isRedirectStatus(response.status) ? undefined : bodyText,
+      );
     }
 
     let json: unknown;
@@ -294,6 +304,7 @@ export class TokenExchangeClient {
     if (!req.resource) {
       throw new Error("impersonate: resource is required");
     }
+    assertAuthorizationServerUrl(req.issuer ?? this.#issuer, "Impersonation issuer");
     const subjectToken = buildSubstituteUserToken(req.userIdentifier);
     let request: TokenExchangeRequest = { subjectToken, resource: req.resource };
     if (this.#credential) {

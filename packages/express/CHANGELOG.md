@@ -1,3 +1,13 @@
+## 0.13.3-keycardai-express (2026-12-16)
+
+## 0.13.2-keycardai-express (2026-12-15)
+
+## 0.13.1-keycardai-express (2026-12-10)
+- fix(express): uniform 503 for ML-DSA on unsupported runtimes (#546)
+
+## 0.13.0-keycardai-express (2026-12-10)
+- feat(express): configure bearer signature algorithms (#534)
+
 ## 0.12.4-keycardai-express (2026-12-09)
 
 - Released for the dependency bump: `@keycardai/oauth` to `^0.46.0`.

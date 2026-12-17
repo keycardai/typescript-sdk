@@ -27,6 +27,8 @@ export interface KeycardMiddlewareOptions extends ResourceBindingOptions, Bearer
    * Accepted audience or nonempty list of audiences for `requireBearerAuth()`.
    */
   audience?: Audience;
+  /** Signature algorithms accepted by the bearer verifier. */
+  algorithms?: readonly string[];
   /**
    * Enables per-request zone verification in `requireBearerAuth()`.
    * Pair with `zoneResolver` for multi-zone deployments.

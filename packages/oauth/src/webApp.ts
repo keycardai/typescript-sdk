@@ -3,6 +3,7 @@ import { requestSignal } from "./requestSignal.js";
 import base64url from "./base64url.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { assertMetadataIssuer, fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import {
   AuthorizationDeniedError,
   ConfigurationError,
@@ -11,7 +12,8 @@ import {
   ResponseBodyTooLargeError,
   StateMismatchError,
 } from "./errors.js";
-import { readResponseText } from "./responseBody.js";
+import { discardResponseBody, readResponseText } from "./responseBody.js";
+import { isRedirectStatus } from "./tokenEndpointError.js";
 import { requireClientAuthentication, type ApplicationCredential, type ClientAuthenticator } from "./credentials.js";
 import { buildAuthorizeUrl, exchangeAuthorizationCode, generatePkcePair } from "./pkce.js";
 import { deserializeTokenResponse, type TokenResponse } from "./tokenExchange.js";
@@ -147,6 +149,10 @@ export async function beginAuthorization(
   issuer: string,
   options: BeginAuthorizationOptions,
 ): Promise<AuthorizationRedirect> {
+  if (options.metadata) {
+    assertAuthorizationServerUrl(issuer, "beginAuthorization: issuer");
+    assertAuthorizationServerUrl(options.metadata.issuer, "Authorization server metadata issuer");
+  }
   const metadata = options.metadata
     ?? await fetchAuthorizationServerMetadata(issuer, {
       signal: options.signal,
@@ -296,6 +302,7 @@ export async function refreshAuthorization(
       `Authorization server "${issuer}" does not advertise a token_endpoint`,
     );
   }
+  assertAuthorizationServerUrl(metadata.token_endpoint, "token_endpoint");
 
   const params = new URLSearchParams();
   params.set("grant_type", "refresh_token");
@@ -324,6 +331,7 @@ export async function refreshAuthorization(
   try {
     response = await fetch(metadata.token_endpoint, {
       method: "POST",
+      redirect: "manual",
       headers,
       body: params.toString(),
       signal: requestSignal(options.signal, options.timeoutMs),
@@ -337,6 +345,14 @@ export async function refreshAuthorization(
   }
 
   if (!response.ok) {
+    if (isRedirectStatus(response.status)) {
+      discardResponseBody(response);
+      throw new RefreshGrantError(
+        "invalid_response",
+        `Refresh token request failed (HTTP ${response.status})`,
+        { retryable: false, status: response.status },
+      );
+    }
     const retryable = response.status >= 500 || response.status === 429;
     let errorText: string;
     try {

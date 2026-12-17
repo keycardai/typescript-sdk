@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import { requireBearerAuth, subdomainZoneResolver, type AuthenticatedRequest } from './bearerAuth.js';
 import { createKeycardMiddleware } from './middleware.js';
+import { basicAuth } from '../test/authHeaders.js';
 import { ClientSecret, TokenVerifier } from '@keycardai/oauth/server';
 import type { AccessToken } from '@keycardai/oauth/server';
 import { ConfigurationError, InvalidTokenError, JWKSKeyNotFoundError } from '@keycardai/oauth/errors';
@@ -124,7 +125,7 @@ describe('requireBearerAuth', () => {
     const app = makeApp(makeVerifier(VALID_TOKEN));
     const res = await request(app)
       .get('/resource')
-      .set('Authorization', 'Basic abc123');
+      .set('Authorization', basicAuth('user', 'pass'));
     expect(res.status).toBe(401);
   });
 
@@ -497,13 +498,23 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(route.handler).toHaveBeenCalledTimes(1);
     });
 
-    it('bearer row 25: requires scopes before making the introspection request', async () => {
-      const calls = introspectionStub();
+    it.each([
+      { row: '25', outcome: () => Response.json({ active: true }), status: 403, error: 'insufficient_scope' },
+      { row: '25a', outcome: () => Response.json({ active: false }), status: 401, error: 'invalid_token' },
+      { row: '25b', outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
+    ])('bearer row $row: resolves token activity before checking scopes', async ({ outcome, status, error }) => {
+      const calls = introspectionStub([outcome]);
       const route = protectedRoute({
         zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true, credential, requiredScopes: ['read'],
       });
-      await route.send(await signToken()).expect(403).expect('WWW-Authenticate', /insufficient_scope/);
-      expect(calls).toHaveLength(0);
+      const response = await route.send(await signToken()).expect(status);
+      if (error) {
+        expect(response.headers['www-authenticate']).toContain(`error="${error}"`);
+      } else {
+        expect(response.headers['www-authenticate']).toBeUndefined();
+        expect(response.body).toEqual({ error: 'temporarily_unavailable' });
+      }
+      expect(calls).toHaveLength(1);
       expect(route.handler).not.toHaveBeenCalled();
     });
   });

@@ -209,11 +209,21 @@ describe("requireBearerAuth introspection", () => {
     expect(route.handler).toHaveBeenCalledTimes(1);
   });
 
-  it("row 25: requires scopes before making the introspection request", async () => {
-    const { calls } = stubZone();
+  it.each([
+    { row: "25", outcome: () => Response.json({ active: true }), status: 403, error: "insufficient_scope" },
+    { row: "25a", outcome: () => Response.json({ active: false }), status: 401, error: "invalid_token" },
+    { row: "25b", outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
+  ])("row $row: resolves token activity before checking scopes", async ({ outcome, status, error }) => {
+    const { calls } = stubZone([outcome]);
     const route = protectedRoute({ ...options, requiredScopes: ["read"] });
-    await route.send(await signToken()).expect(403).expect("WWW-Authenticate", /insufficient_scope/);
-    expect(calls).toHaveLength(0);
+    const response = await route.send(await signToken()).expect(status);
+    if (error) {
+      expect(response.headers["www-authenticate"]).toContain(`error="${error}"`);
+    } else {
+      expect(response.headers["www-authenticate"]).toBeUndefined();
+      expect(response.body).toEqual({ error: "temporarily_unavailable" });
+    }
+    expect(calls).toHaveLength(1);
     expect(route.handler).not.toHaveBeenCalled();
   });
 });

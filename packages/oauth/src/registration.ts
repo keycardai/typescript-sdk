@@ -1,8 +1,10 @@
 import { setPrinted } from "./printed.js";
 import { requestSignal } from "./requestSignal.js";
 import { fetchAuthorizationServerMetadata } from "./discovery.js";
-import { ConfigurationError, OAuthError, ResponseBodyTooLargeError } from "./errors.js";
+import { ConfigurationError, OAuthError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { readResponseText } from "./responseBody.js";
+import { tokenEndpointError } from "./tokenEndpointError.js";
 
 /**
  * RFC 7591 Dynamic Client Registration request metadata.
@@ -103,6 +105,7 @@ export async function registerClient(
       `Authorization server "${issuer}" does not advertise a registration_endpoint`,
     );
   }
+  assertAuthorizationServerUrl(metadata.registration_endpoint, "registration_endpoint");
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -114,36 +117,14 @@ export async function registerClient(
 
   const response = await fetch(metadata.registration_endpoint, {
     method: "POST",
+    redirect: "manual",
     headers,
     body: JSON.stringify(serializeRequest(request)),
     signal,
   });
 
   if (!response.ok) {
-    let errorText: string;
-    try {
-      errorText = await readResponseText(response);
-    } catch (e) {
-      if (e instanceof ResponseBodyTooLargeError) throw e;
-      throw new OAuthError("invalid_response", `Client registration failed (HTTP ${response.status})`);
-    }
-    let errorBody: Record<string, unknown> | null = null;
-    try {
-      const json = JSON.parse(errorText) as unknown;
-      if (json && typeof json === "object" && !Array.isArray(json)) {
-        errorBody = json as Record<string, unknown>;
-      }
-    } catch {
-      // non-JSON error body: fall through to generic error
-    }
-    if (errorBody && typeof errorBody.error === "string") {
-      const description = typeof errorBody.error_description === "string"
-        ? errorBody.error_description
-        : errorBody.error;
-      const errorUri = typeof errorBody.error_uri === "string" ? errorBody.error_uri : undefined;
-      throw new OAuthError(errorBody.error, description, errorUri);
-    }
-    throw new OAuthError("invalid_response", `Client registration failed (HTTP ${response.status})`);
+    throw await tokenEndpointError(response, "Client registration");
   }
 
   const text = await readResponseText(response);
@@ -249,4 +230,3 @@ function normalizeScope(value: unknown): string[] | undefined {
   }
   return normalizeStringArray(value);
 }
-

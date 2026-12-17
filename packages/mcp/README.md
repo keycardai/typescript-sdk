@@ -61,7 +61,7 @@ For shared discovery, use `multiResource: true` and the same HTTP(S)
 identifier in every zone and as the sole list audience instead of a resolver.
 
 Token introspection is off by default. To check the token's current status on
-every request after local verification and required-scope checks, set
+every request after local verification and before required-scope checks, set
 `introspect: true` and pass the resource owner's application `credential`
 with client authentication. If the verifier trusts multiple zones, use a
 credential keyed by zone issuer URL or a map of issuer URLs to credentials.

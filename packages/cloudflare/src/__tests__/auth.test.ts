@@ -5,6 +5,7 @@ import {
   JWKSFetchError,
   JWKSDiscoveryError,
 } from "@keycardai/oauth/errors";
+import { basicAuth } from "../../test/authHeaders.js";
 
 const mockVerify = jest.fn();
 
@@ -121,7 +122,7 @@ describe("verifyBearerToken", () => {
   });
 
   it("returns 401 for non-Bearer scheme", async () => {
-    const result = await verifyBearerToken(makeRequest("Basic abc123"), { issuers: "https://auth.keycard.ai" });
+    const result = await verifyBearerToken(makeRequest(basicAuth("user", "pass")), { issuers: "https://auth.keycard.ai" });
     expect(isAuthError(result)).toBe(true);
     expect((result as Response).status).toBe(401);
   });
