@@ -1,3 +1,7 @@
+## 0.8.3-keycardai-cloudflare (2026-12-17)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.47.0`.
+
 ## 0.8.2-keycardai-cloudflare (2026-12-16)
 
 ## 0.8.1-keycardai-cloudflare (2026-12-15)
