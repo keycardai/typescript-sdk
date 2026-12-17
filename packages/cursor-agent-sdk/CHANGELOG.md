@@ -30,7 +30,7 @@
 - fix(cursor-agent-sdk): support @grok/agent-sdk 0.6.0 (#304)
 
 ## 0.2.1-keycardai-cursor-agent-sdk (2026-10-30)
-- fix(cursor-agent-sdk): remove an internal reference from the README (#291)
+- fix(cursor-agent-sdk): clarify the README (#291)
 
 ## 0.2.0-keycardai-cursor-agent-sdk (2026-10-29)
 - feat(cursor-agent-sdk): add a Keycard integration package for Cursor Agent SDK agents (#288)
