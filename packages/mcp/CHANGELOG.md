@@ -1,3 +1,7 @@
+## 2.4.3-keycardai-mcp (2026-12-17)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.47.0`.
+
 ## 2.4.2-keycardai-mcp (2026-12-16)
 
 ## 2.4.1-keycardai-mcp (2026-12-15)
