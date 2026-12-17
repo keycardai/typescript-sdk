@@ -1,3 +1,7 @@
+## 0.5.4-keycardai-cursor-agent-sdk (2026-12-17)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.47.0`.
+
 ## 0.5.3-keycardai-cursor-agent-sdk (2026-12-09)
 
 - Released for the dependency bump: `@keycardai/oauth` to `^0.46.0`.
