@@ -1,3 +1,7 @@
+## 0.13.4-keycardai-express (2026-12-17)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.47.0`.
+
 ## 0.13.3-keycardai-express (2026-12-16)
 
 ## 0.13.2-keycardai-express (2026-12-15)
