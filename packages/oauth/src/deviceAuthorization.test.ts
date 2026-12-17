@@ -730,7 +730,7 @@ describe('device authorization grant', () => {
     });
 
     // The status decides before the code: a 429 or 5xx is retryable even with
-    // a permanent code or invalid_grant.
+    // a permanent code.
     it.each([
       { status: 400, code: 'authorization_pending', retryable: true },
       { status: 400, code: 'slow_down', retryable: true },
@@ -841,7 +841,7 @@ describe('device authorization grant', () => {
     });
 
     // The loop stops on every OAuth error except authorization_pending and slow_down.
-    // `retryable` follows the base spec's permanent-code table, plus invalid_grant on this grant.
+    // `retryable` is false for a code in PERMANENT_ERROR_CODES.
     it.each([
       { code: 'access_denied', retryable: false },
       { code: 'expired_token', retryable: false },
