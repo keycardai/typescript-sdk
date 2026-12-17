@@ -1,3 +1,6 @@
+## 0.47.0-keycardai-oauth (2026-12-17)
+- feat(oauth): accept pre-discovered metadata in token clients (SDK-266) (#573)
+
 ## 0.46.4-keycardai-oauth (2026-12-16)
 - fix(oauth): preserve HTTP status on authorization-server errors (SDK-260) (#572)
 
