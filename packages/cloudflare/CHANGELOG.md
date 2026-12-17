@@ -21,7 +21,7 @@
 
 
 - feat(cloudflare): token introspection in the bearer middleware (#470)
-- Passes introspect and the owning Application's credential to the bearer middleware (ID-882).
+- Passes introspect and the owning Application's credential to the bearer middleware per cloudflare-workers spec-version 2 and bearer-token-verification-middleware spec-version 8 (spec#101, ID-882).
 
 ## 0.6.1-keycardai-cloudflare (2026-11-26)
 
@@ -94,7 +94,8 @@ Co-authored-by: Larry Osakwe <larry@keycard.ai>
 - fix(cloudflare): stop rewriting the proxied authorization_endpoint (SDK-3) (#180)
 - handleAuthorizationServerMetadata set resource=<origin> on the upstream
 authorization_endpoint, a shim for MCP clients on the 2025-03-26
-authorization spec. The upstream document is now returned unmodified.
+authorization spec. The upstream document is now returned unmodified, per
+keycard-sdk-spec oauth-metadata-endpoints spec-version 2.
 - Co-authored-by: devin-ai-keycard <devin-ai@keycard.ai>
 Co-authored-by: Larry Osakwe <larry@keycard.ai>
 
