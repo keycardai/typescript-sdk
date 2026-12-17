@@ -69,7 +69,7 @@ describe('TokenExchangeClient', () => {
   });
 
   it.each([{ status: 400, retryable: false }, { status: 429, retryable: true }, { status: 503, retryable: true }])(
-    'base row 7 and token exchange row 14: classifies invalid_grant on HTTP $status without retrying',
+    'classifies invalid_grant on HTTP $status without retrying',
     async ({ status, retryable }) => {
       fetchMock.mockImplementation(async (input: FetchInput) =>
         input === TOKEN_ENDPOINT ? Response.json({ error: 'invalid_grant' }, { status }) : mockMetadataResponse(),

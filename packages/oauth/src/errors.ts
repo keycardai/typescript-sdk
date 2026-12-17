@@ -123,6 +123,7 @@ export const PERMANENT_ERROR_CODES: readonly string[] = Object.freeze([
   "insufficient_authorization",
   "invalid_client",
   "invalid_grant",
+  "unsupported_token_type",
 ]);
 
 /** Reports whether `errorCode` is in `PERMANENT_ERROR_CODES`. */

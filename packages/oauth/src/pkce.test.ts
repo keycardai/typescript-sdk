@@ -157,7 +157,7 @@ describe('exchangeAuthorizationCode', () => {
   });
 
   it.each([{ status: 400, retryable: false }, { status: 503, retryable: true }])(
-    'row 7: throws OAuthError for invalid_grant on HTTP $status',
+    'throws OAuthError for invalid_grant on HTTP $status',
     async ({ status, retryable }) => {
       fetchMock
         .mockImplementationOnce(async () => metadataResponse())

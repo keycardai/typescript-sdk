@@ -1,8 +1,10 @@
 import { DeviceGrantError, PERMANENT_ERROR_CODES, isPermanentErrorCode } from './errors.js';
 
 describe('PERMANENT_ERROR_CODES', () => {
-  it('token exchange row 15: lists the permanent codes and cannot be changed', () => {
-    expect(PERMANENT_ERROR_CODES).toEqual(['access_denied', 'expired_token', 'insufficient_authorization', 'invalid_client', 'invalid_grant']);
+  it('lists the permanent codes and cannot be changed', () => {
+    expect(PERMANENT_ERROR_CODES).toEqual([
+      'access_denied', 'expired_token', 'insufficient_authorization', 'invalid_client', 'invalid_grant', 'unsupported_token_type',
+    ]);
     expect(Object.isFrozen(PERMANENT_ERROR_CODES)).toBe(true);
   });
 
