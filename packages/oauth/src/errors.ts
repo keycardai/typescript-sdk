@@ -64,7 +64,7 @@ export class OAuthError extends Error {
 export function isInsufficientAuthorization(error: OAuthError): boolean {
   const { errorCode, status } = error;
   return errorCode === "insufficient_authorization" &&
-    status !== 429 && !(status !== undefined && status >= 500 && status < 600);
+    status !== 429 && !(status !== undefined && status >= 500);
 }
 
 /** Maximum decoded bytes read from an authorization-server response (1 MiB). */
