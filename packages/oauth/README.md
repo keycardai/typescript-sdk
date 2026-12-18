@@ -78,6 +78,21 @@ const response = await client.exchangeToken({
 console.log(response.accessToken);
 ```
 
+Both `TokenExchangeClient` and `ClientCredentialsClient` accept an options
+object with `issuer`, `metadata`, or both, along with the usual client options.
+Supplied metadata skips discovery, must include `token_endpoint`, and must
+match any explicit issuer (ignoring a trailing slash). The caller is
+responsible for refreshing it.
+
+```typescript
+import { ClientCredentialsClient } from "@keycardai/oauth/clientCredentials";
+import { fetchAuthorizationServerMetadata } from "@keycardai/oauth/discovery";
+
+const metadata = await fetchAuthorizationServerMetadata("https://your-zone.keycard.cloud");
+const exchange = new TokenExchangeClient({ metadata, clientId, clientSecret });
+const credentials = new ClientCredentialsClient({ metadata, clientId, clientSecret });
+```
+
 ### Impersonation (substitute-user token exchange)
 
 ```typescript

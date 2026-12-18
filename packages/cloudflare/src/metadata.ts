@@ -1,4 +1,5 @@
 import type { MetadataOptions } from "./types.js";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import {
   AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH, requestTarget, resolveResourceBinding, warnStatelessLegacy,
   zoneIssuers, type ResourceIdentifier,
@@ -116,10 +117,12 @@ async function handleAuthorizationServerMetadata(
   preserveBody: boolean,
   timeoutMs = DEFAULT_METADATA_TIMEOUT_MS,
 ): Promise<Response> {
+  assertProxyIssuer(issuer);
   let resp: Response;
   try {
     resp = await fetch(issuer + "/.well-known/oauth-authorization-server", {
       signal: AbortSignal.timeout(timeoutMs),
+      redirect: "manual",
     });
   } catch {
     return new Response("Failed to fetch authorization server metadata", {
@@ -149,4 +152,17 @@ function jsonResponse(data: unknown): Response {
       ...CORS_HEADERS,
     },
   });
+}
+
+function assertProxyIssuer(issuer: string): void {
+  let url: URL;
+  try {
+    url = new URL(issuer);
+  } catch {
+    throw new ConfigurationError("Authorization server issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host");
+  }
+  const { protocol, hostname } = url;
+  if (protocol === "https:" ||
+    (protocol === "http:" && (hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname)))) return;
+  throw new ConfigurationError("Authorization server issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host");
 }

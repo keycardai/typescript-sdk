@@ -211,6 +211,7 @@ describe('tokenPresentation', () => {
       'invalid_credential',
     ],
     ['row 43: Basic without user_id', { accessToken: SECRET, tokenType: 'Basic' }, 'invalid_credential'],
+    ['row 43: Basic with an empty user_id', { accessToken: SECRET, tokenType: 'Basic', userId: '' }, 'invalid_credential'],
     ['row 43: Basic with a colon in user_id', { accessToken: SECRET, tokenType: 'Basic', userId: 'a:b' }, 'invalid_credential'],
     ['row 44: empty key', apiKey({ in: 'header', name: 'X-API-Key' }, ''), 'invalid_credential'],
     ['empty Bearer token', { accessToken: '', tokenType: 'Bearer' }, 'invalid_credential'],
@@ -268,7 +269,9 @@ describe('tokenPresentation', () => {
     expect(placementError.reason).toBe(reason);
     expect(placementError.retryable).toBe(false);
     expect(placementError.message).not.toContain(SECRET);
-    if (typeof token?.userId === 'string') expect(placementError.message).not.toContain(token.userId);
+    if (typeof token?.userId === 'string' && token.userId.length > 0) {
+      expect(placementError.message).not.toContain(token.userId);
+    }
   });
 
   it('refuses a missing token response', () => {

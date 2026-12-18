@@ -1,6 +1,8 @@
 import { jest } from '@jest/globals';
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { AccessContext } from './accessContext.js';
 import { hasDotSegment, normalizePath, type AccessContextFetchOptions } from './accessContextFetch.js';
 import { defaultAllowRedirect } from '../credentialPlacement.js';
@@ -9,8 +11,8 @@ import type { TokenResponse } from '../tokenExchange.js';
 
 // The "Sending requests" rows of the AccessContext spec,
 // specs/delegated-access/access-context.md in keycard-sdk-spec. A case for a
-// spec row starts its title with the row. Every request goes to a fake base
-// fetch. Nothing reaches the network.
+// spec row starts its title with the row. Tests use a fake base fetch or a
+// loopback server.
 
 const API = 'https://api.example';
 
@@ -228,7 +230,8 @@ describe('AccessContext.httpClient sending', () => {
     const { fetch } = client({ 'api.example': bearer, 'urn:example:api': bearer }, server);
     const init = { headers: { 'X-Mine': '1' } };
     await fetch(`${API}/x`, init);
-    expect(server.mock).toHaveBeenCalledWith(`${API}/x`, init);
+    expect(server.mock).toHaveBeenCalledWith(`${API}/x`, expect.objectContaining({ redirect: 'manual' }));
+    expect(server.sent[0].headers.get('x-mine')).toBe('1');
     expect(server.sent[0].headers.has('authorization')).toBe(false);
   });
 
@@ -252,9 +255,21 @@ describe('AccessContext.httpClient sending', () => {
   it('row 32: sends a request to another origin unchanged', async () => {
     const server = fakeServer();
     const { fetch } = client({ [API]: headerKey() }, server);
-    await fetch('https://other.example/x', { headers: { Authorization: 'Bearer app' } });
+    const request = new Request('https://other.example/x', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer app', 'X-Mine': '1' },
+      body: 'payload',
+      credentials: 'include',
+    });
+    await fetch(request);
     expect(server.sent[0].headers.get('authorization')).toBe('Bearer app');
     expect(server.sent[0].headers.has('x-api-key')).toBe(false);
+    expect(server.sent).toHaveLength(1);
+    expect(server.sent[0]).toMatchObject({ url: request.url, method: 'PUT', body: 'payload' });
+    expect(server.sent[0].headers.get('x-mine')).toBe('1');
+    expect(server.mock.mock.calls[0][1]?.redirect).toBe('manual');
+    expect(server.mock.mock.calls[0][0]).toBe(request);
+    expect(request.credentials).toBe('include');
   });
 
   // Each row: the tokens, the request path, and the X-API-Key value the server receives (null for none).
@@ -469,10 +484,20 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
   // from there, so this needs a real fetch and server.
   let server: http.Server;
   let origin: string;
+  const authorizationByHop: Array<[string, string | undefined]> = [];
 
   beforeAll(async () => {
     server = http.createServer((req, res) => {
+      if (req.url === '/upload') {
+        req.once('data', () => res.end('received'));
+        return;
+      }
       if (req.url?.startsWith('/r')) res.writeHead(302, { location: '/x?y=1' });
+      if (req.url && ['/no-resource/x', '/no-resource/y', '/no-resource/z'].includes(req.url)) {
+        authorizationByHop.push([req.url, req.headers.authorization]);
+        if (req.url === '/no-resource/x') res.writeHead(302, { location: '/no-resource/y' });
+        if (req.url === '/no-resource/y') res.writeHead(302, { location: '/no-resource/z' });
+      }
       res.end('ok');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -501,6 +526,74 @@ describe('AccessContext.httpClient response URL with the global fetch', () => {
       expect(await response.clone().text()).toBe('ok');
     },
   );
+
+  it('row 46d: keeps caller Authorization on the first no-resource request and removes it from every redirect hop', async () => {
+    const ctx = new AccessContext({ [API]: headerKey() });
+    const response = await ctx.fetch(`${origin}/no-resource/x`, {
+      mode: 'same-origin',
+      headers: [['Authorization', 'Bearer app'], ['aUtHoRiZaTiOn', 'Bearer second']],
+    });
+    expect(await response.text()).toBe('ok');
+    expect([response.url, response.redirected]).toEqual([`${origin}/no-resource/z`, true]);
+    expect(authorizationByHop).toStrictEqual([
+      ['/no-resource/x', 'Bearer app, Bearer second'],
+      ['/no-resource/y', undefined],
+      ['/no-resource/z', undefined],
+    ]);
+  });
+
+  it('sends an unmatched streaming upload before the stream closes', async () => {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const request = new Request(`${origin}/upload`, {
+      method: 'POST', body: readable, duplex: 'half', signal: AbortSignal.timeout(2_000),
+    } as RequestInit);
+    const response = new AccessContext({}).fetch(request);
+    void writer.write(new TextEncoder().encode('payload')).catch(() => {});
+    try {
+      expect(await (await response).text()).toBe('received');
+    } finally {
+      await writer.close().catch(() => {});
+    }
+  });
+
+  it('checks the final unmatched redirect response against the strongest integrity digest', async () => {
+    const sha256 = createHash('sha256').update('ok').digest('base64');
+    const sha512 = createHash('sha512').update('ok').digest('base64');
+    const wrongSha512 = createHash('sha512').update('not ok').digest('base64');
+    const fetch = new AccessContext({}).fetch;
+    const input = `${origin}/r`;
+    const response = await fetch(new Request(input, { integrity: `sha512-${sha512}` }));
+    expect(response.redirected).toBe(true);
+    expect(await response.text()).toBe('ok');
+    await expect(fetch(input, { integrity: `sha256-${sha256} sha512-${wrongSha512}` }))
+      .rejects.toThrow('integrity mismatch');
+  });
+
+  it('uses Node Web Crypto to verify an unmatched redirect without global crypto', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+    try {
+      const digest = createHash('sha256').update('ok').digest('base64');
+      const response = await new AccessContext({}).fetch(`${origin}/r`, { integrity: `sha256-${digest}` });
+      expect(response.redirected).toBe(true);
+      expect(await response.text()).toBe('ok');
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
+      else Reflect.deleteProperty(globalThis, 'crypto');
+    }
+  });
+
+  it('recognizes uppercase integrity algorithms and ignores unsupported ones on unmatched redirects', async () => {
+    const digest = createHash('sha256').update('ok').digest('base64');
+    const fetch = new AccessContext({}).fetch;
+    await expect(fetch(`${origin}/r`, { integrity: 'SHA256-bad' })).rejects.toThrow('integrity mismatch');
+    for (const integrity of [`SHA256-${digest}`, 'sha1-unsupported']) {
+      const response = await fetch(`${origin}/r`, { integrity });
+      expect(response.redirected).toBe(true);
+      expect(await response.text()).toBe('ok');
+    }
+  });
 });
 
 describe('AccessContext.httpClient paths', () => {
@@ -700,21 +793,99 @@ describe('AccessContext.httpClient redirects', () => {
   });
 
   it('row 46: a request without a credential follows its redirect into a resource without the credential', async () => {
-    // The client passes the request to the base fetch unchanged. This base
-    // fetch follows redirects, as globalThis.fetch does.
     const server = fakeServer((url) => (url.origin === 'https://other.example' ? redirect(`${API}/x`) : new Response('ok')));
-    const following = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const response = await server.fetch(input, init);
-      const location = response.headers.get('location');
-      return location === null ? response : server.fetch(location, init);
-    };
-    const ctx = new AccessContext({ [API]: headerKey() });
-    await ctx.httpClient({ fetch: following })('https://other.example/x');
-    expect(server.mock).toHaveBeenNthCalledWith(1, 'https://other.example/x', undefined);
+    const { fetch } = client({ [API]: headerKey() }, server);
+    await fetch('https://other.example/x');
+    expect(server.mock).toHaveBeenNthCalledWith(1, 'https://other.example/x', expect.objectContaining({ redirect: 'manual' }));
     expect(server.sent.map(summary)).toStrictEqual([
       { url: 'https://other.example/x', authorization: null, apiKey: null, cookie: null },
       { url: `${API}/x`, authorization: null, apiKey: null, cookie: null },
     ]);
+  });
+
+  it.each([API, 'https://other.example'])('refuses a cross-origin redirect from %s with request mode same-origin', async (origin) => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('https://elsewhere.example/y') : new Response('ok'));
+    const allowRedirect = jest.fn(() => true);
+    const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect });
+    const request = new Request(`${origin}/x`, { mode: 'same-origin' });
+    await expect(fetch(request)).rejects.toThrow(TypeError);
+    expect(allowRedirect).toHaveBeenCalledTimes(origin === API ? 1 : 0);
+    expect(server.sent.map(({ url }) => url)).toStrictEqual([`${origin}/x`]);
+  });
+
+  it('row 38: reports a policy refusal before enforcing same-origin mode', async () => {
+    const server = fakeServer(() => redirect('https://elsewhere.example/y'));
+    const { fetch } = client({ [API]: headerKey() }, server, { allowRedirect: () => false });
+    await placementRejection(fetch(`${API}/x`, { mode: 'same-origin' }), 'redirect_refused', 'Keycard-API-Key');
+    expect(server.sent.map(({ url }) => url)).toStrictEqual([`${API}/x`]);
+  });
+
+  it.each([307, 308])('does not replay an unmatched streaming request body after a %i', async (status) => {
+    const server = fakeServer(() => redirect('/next', status));
+    const { fetch } = client({}, server);
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('payload'));
+        controller.close();
+      },
+    });
+    const request = new Request(`${API}/x`, { method: 'POST', body, duplex: 'half' } as RequestInit);
+    await expect(fetch(request)).rejects.toThrow(TypeError);
+    expect(server.sent.map(({ url, body }) => [url, body])).toStrictEqual([[`${API}/x`, 'payload']]);
+  });
+
+  it.each([
+    ['ArrayBuffer', (bytes: Uint8Array<ArrayBuffer>) => bytes.buffer],
+    ['typed array slice', (bytes: Uint8Array<ArrayBuffer>) => bytes.subarray(1, 4)],
+  ] as const)('replays the original bytes of an unmatched %s request body after caller mutation', async (kind, selectBody) => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('/next', 307) : new Response('ok'));
+    const { fetch } = client({}, server);
+    const bytes = new TextEncoder().encode('[old]');
+    const response = fetch(`${API}/x`, { method: 'POST', body: selectBody(bytes) });
+    bytes.set(new TextEncoder().encode('[new]'));
+    await response;
+    const expected = kind === 'ArrayBuffer' ? '[old]' : 'old';
+    expect(server.sent.map(({ body }) => body)).toStrictEqual([expected, expected]);
+  });
+
+  it('preserves Request properties on the first unmatched request and forwards cf to the redirect', async () => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('/next') : new Response('ok'));
+    const { fetch } = client({}, server);
+    const request = Object.assign(new Request(`${API}/x`), { cf: { cacheTtl: 5 }, platformProperty: true });
+    await fetch(request);
+    expect(server.mock.mock.calls[0][0]).toBe(request);
+    expect(server.mock.mock.calls[1][1]).toMatchObject({ cf: request.cf });
+  });
+
+  it('drops a caller Host header only when an unmatched redirect changes origin', async () => {
+    const server = fakeServer((_url, n) => n === 0 ? redirect('/next') : n === 1
+      ? redirect('https://elsewhere.example/y') : new Response('ok'));
+    const { fetch } = client({}, server);
+    await fetch(`${API}/x`, { headers: { Host: 'virtual.example' } });
+    expect(server.sent.map(({ url, headers }) => [url, headers.get('host')])).toStrictEqual([
+      [`${API}/x`, 'virtual.example'],
+      [`${API}/next`, 'virtual.example'],
+      ['https://elsewhere.example/y', null],
+    ]);
+  });
+
+  it('disposes Node-readable redirect bodies and uses the custom final response clone', async () => {
+    const body = Readable.from(['redirect']);
+    const first = { status: 302, headers: new Headers({ location: '/next' }), body };
+    const final = () => ({
+      status: 200,
+      headers: new Headers(),
+      async text() { return 'ok'; },
+      clone: final,
+    });
+    const fetch = new AccessContext({}).httpClient({
+      fetch: async (input) => (String(input).endsWith('/x') ? first : final()) as unknown as Response,
+    });
+    const response = await fetch(`${API}/x`);
+    expect(body.destroyed).toBe(true);
+    for (const result of [response, response.clone(), response.clone().clone()]) {
+      expect([result.url, result.redirected, await result.text()]).toEqual([`${API}/next`, true, 'ok']);
+    }
   });
 
   it('row 46a: does not restore the credential after a hop without it', async () => {

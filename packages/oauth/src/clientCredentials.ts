@@ -1,10 +1,11 @@
 import { ConfigurationError, OAuthError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { readResponseText } from "./responseBody.js";
 import { tokenEndpointError } from "./tokenEndpointError.js";
 import { providesClientAuthentication, type ApplicationCredential } from "./credentials.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { ClientSecret } from "./server/clientSecret.js";
-import { DEFAULT_FETCH_TIMEOUT_MS, TokenEndpointResolver, type TokenEndpointCacheOptions } from "./tokenEndpoint.js";
+import { DEFAULT_FETCH_TIMEOUT_MS, TokenEndpointResolver, type TokenEndpointOptions } from "./tokenEndpoint.js";
 import { deserializeTokenResponse, type TokenResponse } from "./tokenExchange.js";
 
 // =============================================================================
@@ -24,7 +25,7 @@ export interface ClientCredentialsRequest {
   clientId?: string;
 }
 
-export interface ClientCredentialsClientOptions extends TokenEndpointCacheOptions {
+export interface ClientCredentialsClientOptions extends TokenEndpointOptions {
   clientId?: string;
   clientSecret?: string;
   /**
@@ -73,8 +74,16 @@ export class ClientCredentialsClient {
   #tokenEndpoint: TokenEndpointResolver;
   #fetchTimeoutMs: number;
 
-  constructor(issuer: string, options?: ClientCredentialsClientOptions) {
-    this.#issuer = issuer;
+  /** Creates a client for an explicit issuer, optionally with pre-discovered metadata. */
+  constructor(issuer: string, options?: ClientCredentialsClientOptions);
+  /**
+   * Creates a client from options containing an issuer, pre-discovered metadata, or both.
+   * If no issuer is supplied, the metadata issuer is used. The caller refreshes supplied metadata.
+   */
+  constructor(options: ClientCredentialsClientOptions & ({ issuer: string } | (Required<Pick<TokenEndpointOptions, "metadata">> & { issuer?: string })));
+  constructor(issuerOrOptions: string | (ClientCredentialsClientOptions & { issuer?: string }), options?: ClientCredentialsClientOptions) {
+    const issuer = typeof issuerOrOptions === "string" ? issuerOrOptions : issuerOrOptions.issuer;
+    if (typeof issuerOrOptions !== "string") options = issuerOrOptions;
     const { credential, clientId, clientSecret } = options ?? {};
     if (credential !== undefined && clientId !== undefined && clientSecret !== undefined) {
       throw new ConfigurationError("Pass either credential or clientId and clientSecret, not both");
@@ -84,6 +93,7 @@ export class ClientCredentialsClient {
       : undefined);
     this.#fetchTimeoutMs = options?.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.#tokenEndpoint = new TokenEndpointResolver(issuer, options);
+    this.#issuer = this.#tokenEndpoint.issuer;
   }
 
   async requestToken(
@@ -92,6 +102,7 @@ export class ClientCredentialsClient {
   ): Promise<TokenResponse> {
     const credential = request?.clientAssertion ? undefined : this.#credential;
     const issuer = options?.issuer ?? this.#issuer;
+    assertAuthorizationServerUrl(issuer, "Client credentials issuer");
     const authenticator = credential && providesClientAuthentication(credential)
       ? credential
       : undefined;
@@ -120,6 +131,7 @@ export class ClientCredentialsClient {
 
     const response = await fetch(tokenEndpoint, {
       method: "POST",
+      redirect: "manual",
       headers,
       body: body.toString(),
       signal: AbortSignal.timeout(this.#fetchTimeoutMs),

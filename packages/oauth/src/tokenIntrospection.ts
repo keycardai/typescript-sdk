@@ -2,9 +2,10 @@ import { z } from "zod";
 import { requireClientAuthentication, type ApplicationCredential } from "./credentials.js";
 import { assertMetadataIssuer, fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
 import { ConfigurationError, HTTPError, OAuthError, TokenIntrospectionHTTPError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { requestSignal } from "./requestSignal.js";
-import { readResponseText } from "./responseBody.js";
-import { parseOAuthError } from "./tokenEndpointError.js";
+import { discardResponseBody, readResponseText } from "./responseBody.js";
+import { isRedirectStatus, parseOAuthError } from "./tokenEndpointError.js";
 
 const TokenIntrospectionSchema = z.discriminatedUnion("active", [
   z.object({ active: z.literal(false) }),
@@ -53,12 +54,7 @@ export async function introspectToken(
   }
   const authenticator = requireClientAuthentication(credential, "introspectToken");
   const zoneIssuer = issuer ?? metadata?.issuer;
-  if (!isUrlWithProtocol(zoneIssuer, "http:", "https:")) {
-    throw new ConfigurationError("introspectToken requires an HTTP or HTTPS issuer URL");
-  }
-  if (!metadata && !isUrlWithProtocol(zoneIssuer, "https:")) {
-    throw new ConfigurationError("introspectToken requires an HTTPS issuer URL for discovery");
-  }
+  assertAuthorizationServerUrl(zoneIssuer, "introspectToken: issuer");
   if (metadata) assertMetadataIssuer(zoneIssuer, metadata, "introspectToken");
 
   const transport = options.fetch ?? globalThis.fetch;
@@ -87,8 +83,17 @@ export async function introspectToken(
       signal,
       redirect: "manual",
     });
-    const text = await readResponseText(response);
     if (response.status !== 200) {
+      if (isRedirectStatus(response.status)) {
+        discardResponseBody(response);
+        throw new HTTPError(
+          `Token introspection failed (HTTP ${response.status})`,
+          response.status,
+          undefined,
+          response.headers?.get("Retry-After") ?? undefined,
+        );
+      }
+      const text = await readResponseText(response);
       throw parseOAuthError(text, response.status) ?? new HTTPError(
         `Token introspection failed (HTTP ${response.status})`,
         response.status,
@@ -96,6 +101,7 @@ export async function introspectToken(
         response.headers.get("Retry-After") ?? undefined,
       );
     }
+    const text = await readResponseText(response);
     try {
       return TokenIntrospectionSchema.parse(JSON.parse(text));
     } catch {
@@ -109,19 +115,8 @@ export async function introspectToken(
 
 export function resolveIntrospectionEndpoint(metadata: OAuthAuthorizationServerMetadata): string {
   const endpoint = metadata.introspection_endpoint;
-  if (!isUrlWithProtocol(endpoint, "https:")) {
-    throw new ConfigurationError("introspectToken requires an HTTPS introspection_endpoint in authorization server metadata");
-  }
+  assertAuthorizationServerUrl(endpoint, "introspection_endpoint");
   return endpoint;
-}
-
-export function isUrlWithProtocol(value: string | undefined, ...protocols: string[]): value is string {
-  if (!value) return false;
-  try {
-    return protocols.includes(new URL(value).protocol);
-  } catch {
-    return false;
-  }
 }
 
 async function withTransport<T>(
@@ -140,7 +135,7 @@ async function withTransport<T>(
       }
       throw new TokenIntrospectionHTTPError(`${operation} request timed out`, undefined, signal.reason);
     }
-    if (cause instanceof OAuthError) throw cause;
+    if (cause instanceof ConfigurationError || cause instanceof OAuthError) throw cause;
     if (cause instanceof HTTPError) {
       throw new TokenIntrospectionHTTPError(cause.message, cause.status, cause.cause, cause.retryAfter);
     }

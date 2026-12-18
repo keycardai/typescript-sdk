@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { RequestHandler } from "express";
+import { ConfigurationError } from "@keycardai/oauth/errors";
 import { getRequestOrigin } from "./host.js";
 import {
   AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH, canonicalHost, requestTarget, resolveResourceBinding, warnLegacy, zoneIssuers,
@@ -71,6 +72,11 @@ export function metadataRouter(
 ): Router {
   const router = Router();
   const issuers = zoneIssuers(binding, options.issuer);
+  if (binding.mode === "perZone" || binding.mode === "shared") {
+    for (const issuer of issuers.values()) assertProxyIssuer(issuer);
+  } else if (options.issuer) {
+    assertProxyIssuer(options.issuer);
+  }
   if (binding.mode === "legacy" && warn) warnLegacy("keycardMetadataRouter");
   const timeout = options.asMetadataTimeoutMs ?? 10_000;
   const documents = new Map<string, Array<{ identifier: ResourceIdentifier; url: URL; issuers: string[] }>>();
@@ -171,7 +177,7 @@ function authorizationServerHandler(issuer: string, timeoutMs: number, legacy = 
     try {
       upstream = await fetch(
         `${issuer}/.well-known/oauth-authorization-server`,
-        { signal: AbortSignal.timeout(timeoutMs) },
+        { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" },
       );
     } catch (error) {
       if (legacy) return next(error);
@@ -193,4 +199,17 @@ function authorizationServerHandler(issuer: string, timeoutMs: number, legacy = 
       next(e);
     }
   };
+}
+
+function assertProxyIssuer(issuer: string): void {
+  let url: URL;
+  try {
+    url = new URL(issuer);
+  } catch {
+    throw new ConfigurationError("Authorization server issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host");
+  }
+  const { protocol, hostname } = url;
+  if (protocol === "https:" ||
+    (protocol === "http:" && (hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname)))) return;
+  throw new ConfigurationError("Authorization server issuer must be an absolute HTTPS URL or an HTTP URL on a loopback host");
 }

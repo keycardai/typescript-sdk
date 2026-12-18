@@ -200,16 +200,40 @@ describe('introspectToken', () => {
     expect(request().url).toBe(ENDPOINT);
   });
 
-  it.each(['http://zone.example.com', 'http://localhost:8080'])(
-    'rejects plaintext issuer %s before discovery',
-    async (issuer) => {
-      await expect(introspectToken(issuer, TOKEN, { ...options, metadata: undefined })).rejects.toThrow(ConfigurationError);
-      expect(transport).not.toHaveBeenCalled();
+  it('token introspection row 5a: rejects a non-loopback HTTP issuer before discovery', async () => {
+    await expect(introspectToken('http://zone.example.com', TOKEN, { ...options, metadata: undefined })).rejects.toThrow(ConfigurationError);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('token introspection row 5a: rejects caller-supplied metadata with a non-loopback HTTP issuer', async () => {
+    const metadata = { ...METADATA, issuer: 'http://zone.example.com' };
+
+    await expect(introspectToken(undefined, TOKEN, { ...options, metadata })).rejects.toThrow(ConfigurationError);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('token introspection row 5a: rejects an advertised non-loopback HTTP endpoint before sending the token', async () => {
+    transport.mockResolvedValueOnce(Response.json({
+      issuer: ISSUER, introspection_endpoint: 'http://zone.example.com/introspect',
+    }));
+    await expect(introspectToken(ISSUER, TOKEN, { ...options, metadata: undefined })).rejects.toThrow(ConfigurationError);
+    expect(transport.mock.calls.map(([url]) => String(url))).toEqual([DISCOVERY]);
+  });
+
+  it.each(['http://localhost', 'http://127.0.0.1'])(
+    'token introspection row 5b: sends introspection to a loopback HTTP endpoint on %s',
+    async issuer => {
+      const endpoint = issuer + '/introspect';
+      transport.mockResolvedValueOnce(Response.json({ issuer, introspection_endpoint: endpoint }));
+      await expect(introspectToken(issuer, TOKEN, { ...options, metadata: undefined })).resolves.toEqual({ active: false });
+      expect(transport.mock.calls.map(([url]) => String(url))).toEqual([
+        issuer + '/.well-known/oauth-authorization-server', endpoint,
+      ]);
     },
   );
 
-  it('accepts caller-supplied metadata with an HTTP issuer and HTTPS endpoint', async () => {
-    const metadata = { ...METADATA, issuer: 'http://zone.example.com' };
+  it('accepts caller-supplied metadata with a loopback HTTP issuer and HTTPS endpoint', async () => {
+    const metadata = { ...METADATA, issuer: 'http://localhost' };
 
     await introspectToken(undefined, TOKEN, { ...options, metadata });
 

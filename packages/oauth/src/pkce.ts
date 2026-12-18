@@ -3,8 +3,10 @@ import { requestSignal } from "./requestSignal.js";
 import base64url from "./base64url.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
-import { ConfigurationError, OAuthError, ResponseBodyTooLargeError } from "./errors.js";
+import { ConfigurationError, OAuthError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { readResponseText } from "./responseBody.js";
+import { tokenEndpointError } from "./tokenEndpointError.js";
 import { requireClientAuthentication, type ApplicationCredential, type ClientAuthenticator } from "./credentials.js";
 import { deserializeTokenResponse, type TokenResponse } from "./tokenExchange.js";
 
@@ -125,6 +127,10 @@ export async function exchangeAuthorizationCode(
     credential = requireClientAuthentication(options.credential, "exchangeAuthorizationCode");
   }
 
+  if (options.metadata) {
+    assertAuthorizationServerUrl(issuer, "exchangeAuthorizationCode: issuer");
+    assertAuthorizationServerUrl(options.metadata.issuer, "Authorization server metadata issuer");
+  }
   const metadata = options.metadata ?? await fetchAuthorizationServerMetadata(issuer, {
     signal: options.signal,
     timeoutMs: options.timeoutMs,
@@ -134,6 +140,7 @@ export async function exchangeAuthorizationCode(
       `Authorization server "${issuer}" does not advertise a token_endpoint`,
     );
   }
+  assertAuthorizationServerUrl(metadata.token_endpoint, "token_endpoint");
 
   const params = new URLSearchParams();
   params.set("grant_type", "authorization_code");
@@ -157,42 +164,14 @@ export async function exchangeAuthorizationCode(
 
   const response = await fetch(metadata.token_endpoint, {
     method: "POST",
+    redirect: "manual",
     headers,
     body: params.toString(),
     signal: requestSignal(options.signal, options.timeoutMs),
   });
 
   if (!response.ok) {
-    let errorText: string;
-    try {
-      errorText = await readResponseText(response);
-    } catch (e) {
-      if (e instanceof ResponseBodyTooLargeError) throw e;
-      throw new OAuthError(
-        "invalid_response",
-        `Authorization code exchange failed (HTTP ${response.status})`,
-      );
-    }
-    let errorBody: Record<string, unknown> | null = null;
-    try {
-      const json = JSON.parse(errorText) as unknown;
-      if (json && typeof json === "object" && !Array.isArray(json)) {
-        errorBody = json as Record<string, unknown>;
-      }
-    } catch {
-      // non-JSON error body: fall through to generic error
-    }
-    if (errorBody && typeof errorBody.error === "string") {
-      const description = typeof errorBody.error_description === "string"
-        ? errorBody.error_description
-        : errorBody.error;
-      const errorUri = typeof errorBody.error_uri === "string" ? errorBody.error_uri : undefined;
-      throw new OAuthError(errorBody.error, description, errorUri);
-    }
-    throw new OAuthError(
-      "invalid_response",
-      `Authorization code exchange failed (HTTP ${response.status})`,
-    );
+    throw await tokenEndpointError(response, "Authorization code exchange");
   }
 
   const text = await readResponseText(response);
@@ -237,6 +216,7 @@ export function buildAuthorizeUrl(
   authorizationEndpoint: string,
   params: AuthorizeUrlParams,
 ): string {
+  assertAuthorizationServerUrl(authorizationEndpoint, "authorization_endpoint");
   const url = new URL(authorizationEndpoint);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", params.clientId);

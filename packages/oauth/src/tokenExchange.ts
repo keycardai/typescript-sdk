@@ -1,11 +1,12 @@
 import { ConfigurationError, HTTPError, OAuthError, ResponseBodyTooLargeError } from "./errors.js";
 import { readResponseText } from "./responseBody.js";
-import { tokenEndpointError } from "./tokenEndpointError.js";
+import { isRedirectStatus, tokenEndpointError } from "./tokenEndpointError.js";
 import type { ApplicationCredential } from "./credentials.js";
 import { basicAuthorization } from "./basicAuthorization.js";
 import { buildSubstituteUserToken } from "./jwt/substituteUser.js";
 import { omitWhenPrinted } from "./printed.js";
-import { DEFAULT_FETCH_TIMEOUT_MS, TokenEndpointResolver, type TokenEndpointCacheOptions } from "./tokenEndpoint.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
+import { DEFAULT_FETCH_TIMEOUT_MS, TokenEndpointResolver, type TokenEndpointOptions } from "./tokenEndpoint.js";
 import {
   fetchIdentityToken,
   validateIdentityTokenSource,
@@ -87,7 +88,7 @@ export interface TokenResponse {
   method?: unknown;
 }
 
-export interface TokenExchangeClientOptions extends TokenEndpointCacheOptions {
+export interface TokenExchangeClientOptions extends TokenEndpointOptions {
   clientId?: string;
   clientSecret?: string;
   /**
@@ -201,8 +202,16 @@ export class TokenExchangeClient {
   #tokenEndpoint: TokenEndpointResolver;
   #fetchTimeoutMs: number;
 
-  constructor(issuer: string, options?: TokenExchangeClientOptions) {
-    this.#issuer = issuer;
+  /** Creates a client for an explicit issuer, optionally with pre-discovered metadata. */
+  constructor(issuer: string, options?: TokenExchangeClientOptions);
+  /**
+   * Creates a client from options containing an issuer, pre-discovered metadata, or both.
+   * If no issuer is supplied, the metadata issuer is used. The caller refreshes supplied metadata.
+   */
+  constructor(options: TokenExchangeClientOptions & ({ issuer: string } | (Required<Pick<TokenEndpointOptions, "metadata">> & { issuer?: string })));
+  constructor(issuerOrOptions: string | (TokenExchangeClientOptions & { issuer?: string }), options?: TokenExchangeClientOptions) {
+    const issuer = typeof issuerOrOptions === "string" ? issuerOrOptions : issuerOrOptions.issuer;
+    if (typeof issuerOrOptions !== "string") options = issuerOrOptions;
     this.#clientId = options?.clientId;
     this.#clientSecret = options?.clientSecret;
     this.#credential = options?.credential;
@@ -213,6 +222,7 @@ export class TokenExchangeClient {
     this.#actor = actor;
     this.#fetchTimeoutMs = options?.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.#tokenEndpoint = new TokenEndpointResolver(issuer, options);
+    this.#issuer = this.#tokenEndpoint.issuer;
   }
 
   async exchangeToken(
@@ -220,6 +230,8 @@ export class TokenExchangeClient {
     options?: ExchangeOptions,
   ): Promise<TokenResponse> {
     const issuer = options?.issuer ?? this.#issuer;
+    assertAuthorizationServerUrl(issuer, "Token exchange issuer");
+    if (options?.issuer !== undefined) assertAuthorizationServerUrl(this.#issuer, "Token exchange discovery issuer");
     const basicAuth = request.clientAssertion ? null : this.#resolveBasicAuth(issuer);
     if (basicAuth && request.clientId) {
       throw new ConfigurationError("Token exchange clientId cannot be sent with HTTP Basic");
@@ -251,15 +263,18 @@ export class TokenExchangeClient {
 
     const signal = AbortSignal.timeout(this.#fetchTimeoutMs);
     let response: Response;
-    let bodyText: string;
+    let bodyText = "";
     try {
       response = await fetch(tokenEndpoint, {
         method: "POST",
+        redirect: "manual",
         headers,
         body: body.toString(),
         signal,
       });
-      bodyText = await readResponseText(response);
+      if (!isRedirectStatus(response.status)) {
+        bodyText = await readResponseText(response);
+      }
     } catch (cause) {
       if (cause instanceof ResponseBodyTooLargeError) {
         throw cause;
@@ -272,7 +287,11 @@ export class TokenExchangeClient {
     }
 
     if (!response.ok) {
-      throw await tokenEndpointError(response, "Token exchange", bodyText);
+      throw await tokenEndpointError(
+        response,
+        "Token exchange",
+        isRedirectStatus(response.status) ? undefined : bodyText,
+      );
     }
 
     let json: unknown;
@@ -294,6 +313,7 @@ export class TokenExchangeClient {
     if (!req.resource) {
       throw new Error("impersonate: resource is required");
     }
+    assertAuthorizationServerUrl(req.issuer ?? this.#issuer, "Impersonation issuer");
     const subjectToken = buildSubstituteUserToken(req.userIdentifier);
     let request: TokenExchangeRequest = { subjectToken, resource: req.resource };
     if (this.#credential) {
@@ -301,7 +321,7 @@ export class TokenExchangeClient {
       const prepared = await this.#credential.prepareTokenExchangeRequest(
         subjectToken,
         req.resource,
-        { tokenEndpoint, issuer: req.issuer },
+        { tokenEndpoint, issuer: req.issuer ?? this.#issuer },
       );
       request = { ...prepared, subjectToken, resource: req.resource };
     }

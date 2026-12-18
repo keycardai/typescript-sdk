@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { ConfigurationError } from '@keycardai/oauth/errors';
 import express from 'express';
 import request from 'supertest';
 import { keycardMetadataRouter } from './wellKnown.js';
@@ -36,6 +37,21 @@ describe('keycardMetadataRouter', () => {
     app.use(keycardMetadataRouter({ issuer: ISSUER, resourceName: 'My API' }));
     return app;
   }
+
+  it('base row 12: the proxy rejects a non-loopback HTTP issuer', () => {
+    expect(() => keycardMetadataRouter({ issuer: 'http://zone.example.com' })).toThrow(ConfigurationError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('base row 12b: the proxy fetches AS metadata from loopback HTTP', async () => {
+    const issuer = 'http://127.0.0.1';
+    const app = express();
+    app.use(keycardMetadataRouter({ issuer }));
+    await request(app).get('/.well-known/oauth-authorization-server').expect(200);
+    expect(fetchMock).toHaveBeenCalledWith(issuer + '/.well-known/oauth-authorization-server', {
+      signal: expect.any(AbortSignal), redirect: 'manual',
+    });
+  });
 
   it('serves /.well-known/oauth-protected-resource with CORS header', async () => {
     const app = makeApp();
@@ -125,9 +141,9 @@ describe('keycardMetadataRouter', () => {
     fetchMock.mockImplementation(async () => new Response(upstream));
     const app = express();
     const resourceIdentifiersByZone = { a: 'https://api.example.com/a/mcp', b: 'https://api.example.com/b/mcp' };
-    app.use(keycardMetadataRouter({ issuer: 'http://keycard.cloud:8443', resourceIdentifiersByZone }));
+    app.use(keycardMetadataRouter({ issuer: 'https://keycard.cloud:8443', resourceIdentifiersByZone }));
     for (const [zone, resource] of Object.entries(resourceIdentifiersByZone)) {
-      const issuer = `http://${zone}.keycard.cloud:8443`;
+      const issuer = `https://${zone}.keycard.cloud:8443`;
       await request(app).get('/.well-known/oauth-protected-resource' + new URL(resource).pathname)
         .expect(200).expect({ resource, authorization_servers: [issuer] });
       await request(app).get(`/.well-known/oauth-authorization-server/${zone}`).expect(200).expect(res => {

@@ -2,9 +2,10 @@ import { basicAuthorization } from "./basicAuthorization.js";
 import { requireClientAuthentication, type ApplicationCredential } from "./credentials.js";
 import { assertMetadataIssuer, fetchAuthorizationServerMetadata, type OAuthAuthorizationServerMetadata } from "./discovery.js";
 import { ConfigurationError, HTTPError, OAuthError, TokenRevocationHTTPError } from "./errors.js";
+import { assertAuthorizationServerUrl } from "./origin.js";
 import { requestSignal } from "./requestSignal.js";
 import { discardResponseBody, readResponseText } from "./responseBody.js";
-import { parseOAuthError } from "./tokenEndpointError.js";
+import { isRedirectStatus, parseOAuthError } from "./tokenEndpointError.js";
 
 export interface RevokeTokenOptions {
   clientId?: string;
@@ -46,18 +47,14 @@ export async function revokeToken(
   }
 
   const zoneIssuer = issuer ?? metadata?.issuer;
-  if (!isUrlWithProtocol(zoneIssuer, "https:")) {
-    throw new ConfigurationError("revokeToken requires an HTTPS issuer URL");
-  }
+  assertAuthorizationServerUrl(zoneIssuer, "revokeToken: issuer");
   if (metadata) assertMetadataIssuer(zoneIssuer, metadata, "revokeToken");
   const transport = options.fetch ?? globalThis.fetch;
   const server = metadata ?? await withTransport("Revocation discovery", options, (signal) =>
     fetchAuthorizationServerMetadata(zoneIssuer, { signal, timeoutMs: 0, fetch: transport }),
   );
   const endpoint = server.revocation_endpoint;
-  if (!isUrlWithProtocol(endpoint, "https:")) {
-    throw new ConfigurationError("revokeToken requires an HTTPS revocation_endpoint in authorization server metadata");
-  }
+  assertAuthorizationServerUrl(endpoint, "revocation_endpoint");
 
   options.signal?.throwIfAborted();
   const params = new URLSearchParams({
@@ -88,6 +85,15 @@ export async function revokeToken(
       discardResponseBody(response);
       return;
     }
+    if (isRedirectStatus(response.status)) {
+      discardResponseBody(response);
+      throw new HTTPError(
+        `Token revocation failed (HTTP ${response.status})`,
+        response.status,
+        undefined,
+        response.headers?.get("Retry-After") ?? undefined,
+      );
+    }
     const error = parseOAuthError(await readResponseText(response), response.status);
     throw error ?? new HTTPError(
       `Token revocation failed (HTTP ${response.status})`,
@@ -96,16 +102,6 @@ export async function revokeToken(
       response.headers?.get("Retry-After") ?? undefined,
     );
   });
-}
-
-function isUrlWithProtocol(value: string | undefined, ...protocols: string[]): value is string {
-  if (!value) return false;
-  try {
-    const { protocol } = new URL(value);
-    return protocols.includes(protocol);
-  } catch {
-    return false;
-  }
 }
 
 async function withTransport<T>(
@@ -124,7 +120,7 @@ async function withTransport<T>(
       }
       throw new TokenRevocationHTTPError(`${operation} request timed out`, undefined, signal.reason);
     }
-    if (cause instanceof OAuthError) throw cause;
+    if (cause instanceof ConfigurationError || cause instanceof OAuthError) throw cause;
     if (cause instanceof HTTPError) {
       throw new TokenRevocationHTTPError(cause.message, cause.status, cause.cause, cause.retryAfter);
     }

@@ -94,14 +94,14 @@ export class ResponseBodyTooLargeError extends OAuthError {
 }
 
 export class InvalidTokenError extends OAuthError {
-  constructor(message: string, errorUri?: string) {
-    super("invalid_token", message, errorUri);
+  constructor(message: string, errorUri?: string, options?: { status?: number; retryable?: boolean }) {
+    super("invalid_token", message, errorUri, options);
   }
 }
 
 export class InsufficientScopeError extends OAuthError {
-  constructor(message: string, errorUri?: string) {
-    super("insufficient_scope", message, errorUri);
+  constructor(message: string, errorUri?: string, options?: { status?: number; retryable?: boolean }) {
+    super("insufficient_scope", message, errorUri, options);
   }
 }
 
@@ -385,15 +385,24 @@ export class JWKSError extends Error {
   }
 }
 
+function statusFromCause(cause: unknown): number | undefined {
+  if (cause instanceof HTTPError || cause instanceof ResponseBodyTooLargeError) {
+    return cause.status;
+  }
+  return undefined;
+}
+
 /** Discovery failed, or the metadata advertised no `jwks_uri`. */
 export class JWKSDiscoveryError extends JWKSError {
-  constructor(message: string, options?: { retryable: boolean; cause?: unknown }) {
+  constructor(message: string, options?: { retryable: boolean; status?: number; cause?: unknown }) {
     super(message);
     this.name = "JWKSDiscoveryError";
     this.retryable = options?.retryable ?? false;
+    this.status = options?.status ?? statusFromCause(options?.cause);
     this.cause = options?.cause;
   }
   readonly retryable: boolean;
+  readonly status?: number;
   readonly cause?: unknown;
 }
 
@@ -407,13 +416,15 @@ export class JWKSUriValidationError extends JWKSError {
 
 /** The JWKS endpoint returned a non-2xx response. */
 export class JWKSFetchError extends JWKSError {
-  constructor(message: string, options?: { retryable: boolean; cause?: unknown }) {
+  constructor(message: string, options?: { retryable: boolean; status?: number; cause?: unknown }) {
     super(message);
     this.name = "JWKSFetchError";
     this.retryable = options?.retryable ?? false;
+    this.status = options?.status ?? statusFromCause(options?.cause);
     this.cause = options?.cause;
   }
   readonly retryable: boolean;
+  readonly status?: number;
   readonly cause?: unknown;
 }
 
@@ -426,12 +437,14 @@ export class JWKSFetchError extends JWKSError {
  */
 export class TokenEndpointDiscoveryError extends Error {
   readonly retryable: boolean;
+  readonly status?: number;
   readonly cause?: unknown;
 
-  constructor(message: string, options: { retryable: boolean; cause?: unknown }) {
+  constructor(message: string, options: { retryable: boolean; status?: number; cause?: unknown }) {
     super(message);
     this.name = "TokenEndpointDiscoveryError";
     this.retryable = options.retryable;
+    this.status = options.status ?? statusFromCause(options.cause);
     this.cause = options.cause;
   }
 }

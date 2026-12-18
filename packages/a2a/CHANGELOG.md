@@ -1,3 +1,7 @@
+## 0.8.2-keycardai-a2a (2026-12-17)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.47.0`.
+
 ## 0.8.1-keycardai-a2a (2026-12-10)
 - fix(a2a): uniform 503 for ML-DSA on unsupported runtimes (#547)
 

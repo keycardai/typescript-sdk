@@ -1,3 +1,7 @@
+## 0.6.1-keycardai-langchain (2026-12-17)
+
+- Released for the dependency bump: `@keycardai/oauth` to `^0.47.0`.
+
 ## 0.6.0-keycardai-langchain (2026-12-10)
 - feat(langchain): configure served bearer signature algorithms (#537)
 
