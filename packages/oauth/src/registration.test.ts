@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals';
 import { registerClient } from './registration.js';
-import { ConfigurationError, OAuthError } from './errors.js';
+import { ConfigurationError, OAuthError, isInsufficientAuthorization } from './errors.js';
 
 const ISSUER = 'https://auth.example.com';
 const REGISTRATION_ENDPOINT = 'https://auth.example.com/register';
@@ -105,6 +105,17 @@ describe('registerClient', () => {
     expect(err.message).toBe('redirect_uris is required');
     expect(err.errorUri).toBe('https://docs.example.com/errors');
     expect(err.status).toBe(400);
+  });
+
+  it.each([429, 503])('does not classify HTTP %i as insufficient authorization', async (status) => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => jsonResponse(status, { error: 'insufficient_authorization' }));
+
+    const failure = registerClient(ISSUER, { clientName: 'svc' });
+    await expect(failure).rejects.toBeInstanceOf(OAuthError);
+    await expect(failure).rejects.toMatchObject({ errorCode: 'insufficient_authorization', status });
+    expect(await failure.catch(isInsufficientAuthorization)).toBe(false);
   });
 
   it('throws OAuthError("invalid_response") with status on non-OAuth HTTP failures', async () => {
