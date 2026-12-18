@@ -7,6 +7,7 @@ import {
   WorkloadIdentityRuntimeError,
 } from './server/workloadIdentity.js';
 import { ConfigurationError, HTTPError, OAuthError } from './errors.js';
+import { isInsufficientAuthorization } from './index.js';
 import { buildSubstituteUserToken } from './jwt/substituteUser.js';
 import type { ApplicationCredential } from './credentials.js';
 import type { TokenExchangeRequest } from './tokenExchange.js';
@@ -695,6 +696,37 @@ describe('TokenExchangeClient', () => {
       errorCode: 'invalid_response',
       message: 'Token exchange failed (HTTP 503)',
       retryable: true,
+    });
+  });
+
+  describe.each(['exchangeToken', 'impersonate'])('%s insufficient authorization', (operation) => {
+    it.each([
+      ['base row 8', 400, 'insufficient_authorization', 'User authorization is required for resource https://api.example.com', true, false],
+      ['base row 9', 400, 'insufficient_authorization', 'User consent is required.', true, false],
+      ['base row 10', 429, 'insufficient_authorization', undefined, false, true],
+      ['base row 10', 503, 'insufficient_authorization', undefined, false, true],
+      ['base row 11', 400, 'access_denied', undefined, false, false],
+      ['nonstandard status', 600, 'insufficient_authorization', undefined, false, true],
+    ])('%s: classifies HTTP %i with %s', async (_case, status, errorCode, errorDescription, matches, retryable) => {
+      const errorUri = 'https://auth.example.com/error';
+      const reason = 'denied';
+      const payload = { error: errorCode, error_description: errorDescription, error_uri: errorUri, reason };
+      fetchMock.mockImplementation(async (input: FetchInput) => {
+        if (input !== TOKEN_ENDPOINT) return mockMetadataResponse();
+        const response = Response.json(payload, { status: status >= 600 ? 500 : status });
+        if (status >= 600) jest.spyOn(response, 'status', 'get').mockReturnValue(status);
+        return response;
+      });
+      const client = new TokenExchangeClient(ISSUER);
+      const resource = 'https://api.example.com';
+      const failure = operation === 'impersonate'
+        ? client.impersonate({ userIdentifier: 'user@example.com', resource })
+        : client.exchangeToken({ subjectToken: 'subject', resource });
+
+      await expect(failure).rejects.toBeInstanceOf(OAuthError);
+      await expect(failure).rejects.toMatchObject({ status, errorCode, errorDescription, errorUri, reason, retryable });
+      expect(await failure.catch(isInsufficientAuthorization)).toBe(matches);
+      expect(fetchMock.mock.calls.filter(([url]) => url === TOKEN_ENDPOINT)).toHaveLength(1);
     });
   });
 
