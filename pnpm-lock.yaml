@@ -8,7 +8,9 @@ overrides:
   '@opentelemetry/core@<2.8.0': ^2.8.0
   cross-spawn@<7.1.0: ^7.1.2
   glob@<14.0.6: ^14.0.6
+  hono@<4.13.26: ^4.13.26
   minimatch@<11.0.1: ^11.0.1
+  postcss-selector-parser@>=7.0.0 <7.1.8: ^7.1.8
   semver@>=6.0.0 <6.3.2: ^6.3.2
   semver@>=7.0.0 <7.8.6: ^7.8.6
 
@@ -911,19 +913,19 @@ packages:
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: ^4 || ^5.0.0-0
+      hono: ^4.13.26
 
   '@hono/node-ws@1.3.1':
     resolution: {integrity: sha512-vo/MwCnpJAVHBkGzWjCJ28wF45fYHAfbPZcH2rodZODHtch2GHA94KtMfusmVycTUtsLAsaNsHhtY6P8X3RQsA==}
     engines: {node: '>=18.14.1'}
     peerDependencies:
       '@hono/node-server': ^1.19.11
-      hono: ^4.6.0
+      hono: ^4.13.26
 
   '@hono/zod-validator@0.7.6':
     resolution: {integrity: sha512-Io1B6d011Gj1KknV4rXYz4le5+5EubcWEU/speUjuw9XMMIaP3n78yXLhjd2A3PXaXaUwEAluOiAyLqhBEJgsw==}
     peerDependencies:
-      hono: '>=3.9.0'
+      hono: ^4.13.26
       zod: ^3.25.0 || ^4.0.0
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
@@ -2209,11 +2211,6 @@ packages:
       srvx:
         optional: true
 
-  cssesc@3.0.0:
-    resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
-    engines: {node: '>=4'}
-    hasBin: true
-
   debug@4.4.3:
     resolution: {integrity: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==}
     engines: {node: '>=6.0'}
@@ -2627,8 +2624,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.20:
-    resolution: {integrity: sha512-xo6gecEJQ+CjTtOUUbcLHE8CdRKMeF4qITe+DT+OhFnSUmZR/ZBa9XavAfiGh4HlukmlaHFdaK4dz5tkTYFNmA==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   html-escaper@2.0.2:
@@ -3458,8 +3455,8 @@ packages:
     peerDependencies:
       postcss: ^8.0.0
 
-  postcss-selector-parser@7.1.7:
-    resolution: {integrity: sha512-wWBro/7hJ40ye6TPiXkUQoXKCw23xSsjriUvqd7Uls9Sso3oLiON1flc18cCdnjgCRXw4fBVqUJJeOdDTh3P3g==}
+  postcss-selector-parser@7.2.1:
+    resolution: {integrity: sha512-GwxlMgTTXwIom+ebC7an3k6RaJDwklRQQnfiXsLPGicu8FYV/k/+1/9YY2OU2+r938H2t4X0TDxoif+HP2rjzQ==}
     engines: {node: '>=4'}
 
   postcss-value-parser@4.2.0:
@@ -4474,22 +4471,22 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@hono/node-server@2.1.11(hono@4.13.20)':
+  '@hono/node-server@2.1.11(hono@4.13.28)':
     dependencies:
-      hono: 4.13.20
+      hono: 4.13.28
 
-  '@hono/node-ws@1.3.1(@hono/node-server@2.1.11(hono@4.13.20))(hono@4.13.20)':
+  '@hono/node-ws@1.3.1(@hono/node-server@2.1.11(hono@4.13.28))(hono@4.13.28)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.20)
-      hono: 4.13.20
+      '@hono/node-server': 2.1.11(hono@4.13.28)
+      hono: 4.13.28
       ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@hono/zod-validator@0.7.6(hono@4.13.20)(zod@4.6.6)':
+  '@hono/zod-validator@0.7.6(hono@4.13.28)(zod@4.6.6)':
     dependencies:
-      hono: 4.13.20
+      hono: 4.13.28
       zod: 4.6.6
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
@@ -4721,9 +4718,9 @@ snapshots:
   '@langchain/langgraph-api@1.4.5(df3owkc2vc63nfvdk4gnco24cq)':
     dependencies:
       '@babel/code-frame': 7.29.7
-      '@hono/node-server': 2.1.11(hono@4.13.20)
-      '@hono/node-ws': 1.3.1(@hono/node-server@2.1.11(hono@4.13.20))(hono@4.13.20)
-      '@hono/zod-validator': 0.7.6(hono@4.13.20)(zod@4.6.6)
+      '@hono/node-server': 2.1.11(hono@4.13.28)
+      '@hono/node-ws': 1.3.1(@hono/node-server@2.1.11(hono@4.13.28))(hono@4.13.28)
+      '@hono/zod-validator': 0.7.6(hono@4.13.28)(zod@4.6.6)
       '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.208.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(ws@8.23.0)
       '@langchain/langgraph': 1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.208.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(ws@8.23.0))(zod@4.6.6)
       '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.208.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(ws@8.23.0))
@@ -4734,7 +4731,7 @@ snapshots:
       dedent: 1.7.1
       dotenv: 16.6.1
       exit-hook: 4.0.0
-      hono: 4.13.20
+      hono: 4.13.28
       langsmith: 0.9.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.208.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(ws@8.23.0)
       open: 10.2.0
       semver: 7.8.6
@@ -4814,7 +4811,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.6)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.20)
+      '@hono/node-server': 2.1.11(hono@4.13.28)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -4824,7 +4821,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.2.1
       express-rate-limit: 8.7.2(express@5.2.1)
-      hono: 4.13.20
+      hono: 4.13.28
       jose: 6.2.12
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -5897,8 +5894,6 @@ snapshots:
     optionalDependencies:
       srvx: 1.0.8
 
-  cssesc@3.0.0: {}
-
   debug@4.4.3:
     dependencies:
       ms: 2.1.3
@@ -6294,7 +6289,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.20: {}
+  hono@4.13.28: {}
 
   html-escaper@2.0.2: {}
 
@@ -7357,13 +7352,13 @@ snapshots:
     dependencies:
       icss-utils: 5.1.0(postcss@8.5.26)
       postcss: 8.5.26
-      postcss-selector-parser: 7.1.7
+      postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
 
   postcss-modules-scope@3.2.1(postcss@8.5.26):
     dependencies:
       postcss: 8.5.26
-      postcss-selector-parser: 7.1.7
+      postcss-selector-parser: 7.2.1
 
   postcss-modules-values@4.0.0(postcss@8.5.26):
     dependencies:
@@ -7382,9 +7377,8 @@ snapshots:
       postcss-modules-values: 4.0.0(postcss@8.5.26)
       string-hash: 1.1.3
 
-  postcss-selector-parser@7.1.7:
+  postcss-selector-parser@7.2.1:
     dependencies:
-      cssesc: 3.0.0
       util-deprecate: 1.0.2
 
   postcss-value-parser@4.2.0: {}
