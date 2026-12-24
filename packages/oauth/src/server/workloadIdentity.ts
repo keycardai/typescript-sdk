@@ -227,6 +227,18 @@ export class FlyTokenSource implements IdentityTokenSource {
     const payload = JSON.stringify(this.#audience ? { aud: this.#audience } : {});
 
     return new Promise<string>((resolve, reject) => {
+      const rejectSocketError = (error: Error) => {
+        if (error instanceof WorkloadIdentityRuntimeError) {
+          reject(error);
+          return;
+        }
+        reject(
+          new WorkloadIdentityRuntimeError(
+            `Error calling Machines API socket ${this.#socketPath} (is this running on a Fly Machine?)`,
+            { source: WORKLOAD_IDENTITY_SOURCE_FLY, cause: error, retryable: true },
+          ),
+        );
+      };
       const request = http.request(
         {
           socketPath: this.#socketPath,
@@ -240,6 +252,7 @@ export class FlyTokenSource implements IdentityTokenSource {
         },
         (response) => {
           const chunks: Buffer[] = [];
+          response.on("error", rejectSocketError);
           response.on("data", (chunk: Buffer) => chunks.push(chunk));
           response.on("end", () => {
             if (response.statusCode !== 200) {
@@ -267,18 +280,7 @@ export class FlyTokenSource implements IdentityTokenSource {
           });
         },
       );
-      request.on("error", (error) => {
-        if (error instanceof WorkloadIdentityRuntimeError) {
-          reject(error);
-          return;
-        }
-        reject(
-          new WorkloadIdentityRuntimeError(
-            `Error calling Machines API socket ${this.#socketPath} (is this running on a Fly Machine?)`,
-            { source: WORKLOAD_IDENTITY_SOURCE_FLY, cause: error, retryable: true },
-          ),
-        );
-      });
+      request.on("error", rejectSocketError);
       request.on("timeout", () => {
         request.destroy(
           new WorkloadIdentityRuntimeError(
