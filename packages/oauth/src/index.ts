@@ -30,6 +30,7 @@ export {
   TokenEndpointDiscoveryError,
   PERMANENT_ERROR_CODES,
   isPermanentErrorCode,
+  isInsufficientAuthorization,
   DeviceGrantError,
   DevicePollError,
   NetworkError,
