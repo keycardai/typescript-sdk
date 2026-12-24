@@ -182,8 +182,8 @@ describe('revokeToken', () => {
 
   it.each([
     { status: 401, code: 'invalid_client', description: 'Client authentication failed', retryable: false },
-    { status: 400, code: 'invalid_grant', description: 'Token belongs to another client', retryable: true },
-    { status: 400, code: 'unsupported_token_type', description: 'Token type not supported', retryable: true },
+    { status: 400, code: 'invalid_grant', description: 'Token belongs to another client', retryable: false },
+    { status: 400, code: 'unsupported_token_type', description: 'Token type not supported', retryable: false },
   ])('token revocation row 7: preserves $code, description, reason and status with retryable $retryable', async ({ status, code, description, retryable }) => {
     const failure = oauthFailure(status, code, description);
 
@@ -243,12 +243,21 @@ describe('revokeToken', () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it.each(['invalid_grant', 'unsupported_token_type'])(
-    'token revocation row 12: %s is retryable per the base table',
-    async (code) => {
-      await expect(oauthFailure(400, code, 'Token cannot be revoked')).rejects.toMatchObject({ retryable: true });
-    },
-  );
+  // A 4xx with a permanent code is not retryable; a 429 or 5xx is retryable whatever the code.
+  it.each([
+    { code: 'invalid_grant', status: 400, retryable: false },
+    { code: 'invalid_grant', status: 429, retryable: true },
+    { code: 'invalid_grant', status: 503, retryable: true },
+    { code: 'unsupported_token_type', status: 400, retryable: false },
+    { code: 'unsupported_token_type', status: 429, retryable: true },
+    { code: 'unsupported_token_type', status: 503, retryable: true },
+  ])('classifies $code on HTTP $status with retryable $retryable without retrying', async ({ code, status, retryable }) => {
+    const failure = oauthFailure(status, code, 'Token cannot be revoked');
+
+    await expect(failure).rejects.toBeInstanceOf(OAuthError);
+    await expect(failure).rejects.toMatchObject({ errorCode: code, status, retryable });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
 
   it.each([
     { row: 13, description: 'Exchanged access token with act', claims: { iss: ISSUER, sid: 'session', act: { sub: 'actor' } } },
@@ -262,7 +271,7 @@ describe('revokeToken', () => {
 
     await expect(failure).rejects.toBeInstanceOf(OAuthError);
     await expect(failure).rejects.toMatchObject({
-      errorCode: 'unsupported_token_type', errorDescription: description, status: 400,
+      errorCode: 'unsupported_token_type', errorDescription: description, status: 400, retryable: false,
     });
     expect(request().form.token).toBe(token);
   });
