@@ -113,7 +113,7 @@ describe("createKeycardWorker", () => {
     }, { mode: "legacy" }, false);
   });
 
-  it("row 8e: rejects an empty audience list when creating the worker", () => {
+  it("rejects an empty audience list when creating the worker", () => {
     expect(() =>
       createKeycardWorker({ audiences: [], fetch: jest.fn<() => Promise<Response>>() }),
     ).toThrow(ConfigurationError);

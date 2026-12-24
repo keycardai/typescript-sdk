@@ -38,7 +38,7 @@ describe("verifyBearerToken", () => {
     jest.clearAllMocks();
   });
 
-  it("rows 1, 12, 12a and 12c: challenges only the configured path and query", async () => {
+  it("challenges only the configured path and query", async () => {
     const options = { issuers: "https://auth.keycard.ai", resourceIdentifier: "https://example.com/mcp?q=1" };
     for (const [path, challenge] of [
       ["/mcp?q=1", 'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/mcp?q=1"'],
@@ -53,7 +53,7 @@ describe("verifyBearerToken", () => {
     }
   });
 
-  it("row 15: verifies the exact configured audience behind a proxy", async () => {
+  it("verifies the exact configured audience behind a proxy", async () => {
     const resourceIdentifier = "https://example.com/mcp?q=1";
     const issuers = "https://auth.keycard.ai";
     mockVerify.mockResolvedValue({ client_id: "client", aud: resourceIdentifier });
@@ -64,7 +64,7 @@ describe("verifyBearerToken", () => {
     expect(JWTVerifier).toHaveBeenCalledWith(expect.anything(), { issuers, audiences: resourceIdentifier });
   });
 
-  it("rows 16, 16c and 17: verifier and challenge agree on the zone binding", async () => {
+  it("verifier and challenge agree on the zone binding", async () => {
     const issuers = "https://keycard.cloud";
     const a = "https://example.com/a/mcp";
     const perZone = {
@@ -93,7 +93,7 @@ describe("verifyBearerToken", () => {
     });
   });
 
-  it("rows 8e, 14b, 16d and 17a: rejects invalid modes before starting verification", async () => {
+  it("rejects invalid modes before starting verification", async () => {
     const a = "https://example.com/mcp";
     const b = "https://example.com/other";
     for (const options of [
@@ -167,9 +167,9 @@ describe("verifyBearerToken", () => {
   });
 
   it.each([
-    { row: "4a", aud: ["resource-a", "resource-b"], act: { sub: "actor", act: { sub: "previous" } }, expected: ["resource-a", "resource-b"] },
-    { row: "4b", aud: "resource-a", act: undefined, expected: ["resource-a"] },
-  ])("row $row: exposes the verified audiences and actor chain", async ({ aud, act, expected }) => {
+    { name: "multiple audiences with an actor chain", aud: ["resource-a", "resource-b"], act: { sub: "actor", act: { sub: "previous" } }, expected: ["resource-a", "resource-b"] },
+    { name: "single audience without an actor", aud: "resource-a", act: undefined, expected: ["resource-a"] },
+  ])("$name: exposes the verified audiences and actor chain", async ({ aud, act, expected }) => {
     mockVerify.mockResolvedValue({ client_id: "client", aud, act });
 
     const caller = await verifyBearerToken(makeRequest("Bearer valid-token"), {

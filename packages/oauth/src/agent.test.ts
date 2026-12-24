@@ -20,10 +20,7 @@ import {
 import type { ResourceTokenSource } from "./agent.js";
 import { ConfigurationError, HTTPError } from "./errors.js";
 
-// Test names carry the spec's row numbers (specs/delegated-access/
-// local-agent-token-source.md, Unit Tests and Integration Tests). Every unit
-// row runs against a fake agent on a real Unix socket: the SDK has no
-// injectable client for node:http, so row 17's setup is every row's setup.
+// Tests use a fake agent on a real Unix socket because the HTTP client is not injectable.
 
 const ISSUE_TOKEN_PATH = "/keycard.agent.v1.AgentService/IssueToken";
 const RESOURCE = "https://api.example.com";
@@ -134,7 +131,7 @@ afterEach(async () => {
 });
 
 describe("AgentTokenSource request", () => {
-  it("1: sends one IssueToken POST with resource, scopes, and workload", async () => {
+  it("sends one IssueToken POST with resource, scopes, and workload", async () => {
     const agent = await fakeAgent();
     const source = new AgentTokenSource({ socket: agent.socketPath, workload: "nightly-digest" });
 
@@ -153,7 +150,7 @@ describe("AgentTokenSource request", () => {
     });
   });
 
-  it("1: sends an empty scopes list and an empty workload when unset", async () => {
+  it("sends an empty scopes list and an empty workload when unset", async () => {
     const agent = await fakeAgent();
 
     await new AgentTokenSource({ socket: agent.socketPath }).resourceToken(RESOURCE);
@@ -161,7 +158,7 @@ describe("AgentTokenSource request", () => {
     expect(JSON.parse(agent.requests[0].body)).toStrictEqual({ resource: RESOURCE, scopes: [], workload: "" });
   });
 
-  it("2: sends Keycard-Org and Keycard-Zone only when set", async () => {
+  it("sends Keycard-Org and Keycard-Zone only when set", async () => {
     const agent = await fakeAgent();
 
     await new AgentTokenSource({ socket: agent.socketPath, org: "org_1", zone: "zone_1" }).resourceToken(RESOURCE);
@@ -176,7 +173,7 @@ describe("AgentTokenSource request", () => {
     }
   });
 
-  it("3: sends appId only when set and non-empty", async () => {
+  it("sends appId only when set and non-empty", async () => {
     const agent = await fakeAgent();
 
     await new AgentTokenSource({ socket: agent.socketPath, appId: "incident-digest" }).resourceToken(RESOURCE);
@@ -199,7 +196,7 @@ describe("AgentTokenSource request", () => {
   it.each([
     ["org", { org: "\r\n" }],
     ["zone", { zone: "\r\n" }],
-  ])("42: rejects a %s holding CRLF with a configuration error and sends nothing", async (_name, options) => {
+  ])("rejects a %s holding CRLF with a configuration error and sends nothing", async (_name, options) => {
     const agent = await fakeAgent();
 
     const error = await rejection(new AgentTokenSource({ socket: agent.socketPath, ...options }).resourceToken(RESOURCE));
@@ -221,7 +218,7 @@ describe("AgentTokenSource request", () => {
     expect(agent.requests).toHaveLength(0);
   });
 
-  it("4: sends the resource byte for byte, unnormalized", async () => {
+  it("sends the resource byte for byte, unnormalized", async () => {
     const agent = await fakeAgent();
     const resource = "HTTPS://API.Example.COM:443/a/./b/../c";
 
@@ -230,7 +227,7 @@ describe("AgentTokenSource request", () => {
     expect(JSON.parse(agent.requests[0].body).resource).toBe(resource);
   });
 
-  it("5: rejects an empty resource with a configuration error and sends nothing", async () => {
+  it("rejects an empty resource with a configuration error and sends nothing", async () => {
     const agent = await fakeAgent();
 
     const error = await rejection(new AgentTokenSource({ socket: agent.socketPath }).resourceToken(""));
@@ -239,14 +236,14 @@ describe("AgentTokenSource request", () => {
     expect(agent.requests).toHaveLength(0);
   });
 
-  it("5: rejects an empty resource before resolving the socket", async () => {
+  it("rejects an empty resource before resolving the socket", async () => {
     const error = await rejection(new AgentTokenSource({ env: {} }).resourceToken(""));
 
     expect(error).toBeInstanceOf(ConfigurationError);
     expect((error as Error).message).toContain("resource");
   });
 
-  it("18: sends two requests for the same resource and scopes", async () => {
+  it("sends two requests for the same resource and scopes", async () => {
     const agent = await fakeAgent();
     const source = new AgentTokenSource({ socket: agent.socketPath });
 
@@ -441,7 +438,7 @@ describe("AgentTokenSource socket resolution", () => {
     return error as NetworkError;
   }
 
-  it("6: dials socket over KEYCARD_SOCKET", async () => {
+  it("dials socket over KEYCARD_SOCKET", async () => {
     const chosen = await fakeAgent();
     const other = await fakeAgent();
 
@@ -454,7 +451,7 @@ describe("AgentTokenSource socket resolution", () => {
     expect(other.requests).toHaveLength(0);
   });
 
-  it("41: an empty socket falls through to KEYCARD_SOCKET", async () => {
+  it("an empty socket falls through to KEYCARD_SOCKET", async () => {
     const agent = await fakeAgent();
 
     await new AgentTokenSource({ socket: "", env: { KEYCARD_SOCKET: agent.socketPath } }).resourceToken(RESOURCE);
@@ -462,7 +459,7 @@ describe("AgentTokenSource socket resolution", () => {
     expect(agent.requests).toHaveLength(1);
   });
 
-  it("7: dials KEYCARD_SOCKET from env, not from the process environment", async () => {
+  it("dials KEYCARD_SOCKET from env, not from the process environment", async () => {
     const fromEnv = await fakeAgent();
     const fromProcess = await fakeAgent();
 
@@ -474,7 +471,7 @@ describe("AgentTokenSource socket resolution", () => {
     expect(fromProcess.requests).toHaveLength(0);
   });
 
-  it("7: reads the process environment when env is not given, on every call", async () => {
+  it("reads the process environment when env is not given, on every call", async () => {
     const first = await fakeAgent();
     const second = await fakeAgent();
     const source = new AgentTokenSource();
@@ -498,13 +495,13 @@ describe("AgentTokenSource socket resolution", () => {
         { HOME: "/h", XDG_STATE_HOME: "/s", XDG_RUNTIME_DIR: "/r", KEYCARD_AGENT_DIR: "/a" },
         "/a/agent.sock",
       ],
-    ])("%s: resolves %j to %s", async (_row, env, expected) => {
+    ])("%s: resolves %j to %s", async (_name, env, expected) => {
       const error = await resolvedPath(new AgentTokenSource({ env }));
 
       expect(error.message).toContain(`${expected} (the keycard agent daemon's default socket`);
     });
 
-    it("14: does not read keycard.toml", async () => {
+    it("does not read keycard.toml", async () => {
       const project = tempDir("kcp-");
       fs.writeFileSync(path.join(project, "keycard.toml"), '[home]\ndir = "/elsewhere"\n\n[agent]\nDir = "/agentdir"\n');
       const cwd = process.cwd();
@@ -518,7 +515,7 @@ describe("AgentTokenSource socket resolution", () => {
       }
     });
 
-    it("15: an empty env is a configuration error naming KEYCARD_SOCKET and HOME", async () => {
+    it("an empty env is a configuration error naming KEYCARD_SOCKET and HOME", async () => {
       const error = await rejection(new AgentTokenSource({ env: {} }).resourceToken(RESOURCE));
 
       expect(error).toBeInstanceOf(ConfigurationError);
@@ -526,7 +523,7 @@ describe("AgentTokenSource socket resolution", () => {
       expect((error as Error).message).toContain("HOME");
     });
 
-    it("16: a failed connect names the path, suggests keycard agent start, and creates nothing", async () => {
+    it("a failed connect names the path, suggests keycard agent start, and creates nothing", async () => {
       const home = tempDir("kch-");
 
       const error = await resolvedPath(new AgentTokenSource({ env: { HOME: home } }));
@@ -577,7 +574,7 @@ describe("AgentTokenSource response", () => {
     });
   }
 
-  it("17: returns the token from a fake agent behind a real Unix socket", async () => {
+  it("returns the token from a fake agent behind a real Unix socket", async () => {
     const token = await mint({ body: { token: "agent-token" } });
 
     expect(token.accessToken).toBe("agent-token");
@@ -590,19 +587,19 @@ describe("AgentTokenSource response", () => {
     expect(token.accessToken).toBe("agent-token");
   });
 
-  it("24: no expiresAt leaves expiresIn undefined", async () => {
+  it("no expiresAt leaves expiresIn undefined", async () => {
     const token = await mint({ body: { token: "t" } });
 
     expect(token.expiresIn).toBeUndefined();
   });
 
-  it("40: a null expiresAt leaves expiresIn undefined", async () => {
+  it("a null expiresAt leaves expiresIn undefined", async () => {
     const token = await mint({ body: { token: "t", expiresAt: null } });
 
     expect(token.expiresIn).toBeUndefined();
   });
 
-  it("25: an expiresAt in the past gives expiresIn 0", async () => {
+  it("an expiresAt in the past gives expiresIn 0", async () => {
     const token = await mint({ body: { token: "t", expiresAt: "2001-01-01T00:00:00Z" } });
 
     expect(token.expiresIn).toBe(0);
@@ -616,7 +613,7 @@ describe("AgentTokenSource response", () => {
     ["2026-11-17t12:00:30z", "2026-11-17T12:00:00Z", 30],
     ["2026-11-17T12:00:30.5Z", "2026-11-17T12:00:00.400Z", 30],
     ["2026-12-31T23:59:60Z", "2026-12-31T23:59:00Z", 60],
-  ])("26: parses %s against the injected clock at %s", async (expiresAt, now, expected) => {
+  ])("parses %s against the injected clock at %s", async (expiresAt, now, expected) => {
     const token = await mint({ body: { token: "t", expiresAt } }, { clock: { now: () => Date.parse(now) } });
 
     expect(token.expiresIn).toBe(expected);
@@ -645,7 +642,7 @@ describe("AgentTokenSource response", () => {
     },
   );
 
-  it("27: reports the agent's scopes, not the request's", async () => {
+  it("reports the agent's scopes, not the request's", async () => {
     const token = await mint({ body: { token: "t", scopes: ["a", "b"] } }, { scopes: ["a"] });
 
     expect(token.scope).toStrictEqual(["a", "b"]);
@@ -655,7 +652,7 @@ describe("AgentTokenSource response", () => {
     ["absent", {}],
     ["null", { scopes: null }],
     ["empty", { scopes: [] }],
-  ])("28: %s scopes leave scope absent, not the request's", async (_name, extra) => {
+  ])("%s scopes leave scope absent, not the request's", async (_name, extra) => {
     const token = await mint({ body: { token: "t", ...extra } }, { scopes: ["a"] });
 
     expect(token).not.toHaveProperty("scope");
@@ -664,7 +661,7 @@ describe("AgentTokenSource response", () => {
   it.each([
     ["a string", "a b"],
     ["an array holding a non-string", ["a", 1]],
-  ])("39: scopes that is %s is an AgentResponseError", async (_name, scopes) => {
+  ])("scopes that is %s is an AgentResponseError", async (_name, scopes) => {
     const error = await rejection(mint({ body: { token: "t", scopes } }));
 
     expect(error).toBeInstanceOf(AgentResponseError);
@@ -679,7 +676,7 @@ describe("AgentTokenSource response", () => {
     unavailable: isUnavailable,
   };
 
-  it.each(Object.values(AgentErrorCode))("29: a Connect error %s is an AgentError matching only its predicate", async (code) => {
+  it.each(Object.values(AgentErrorCode))("a Connect error %s is an AgentError matching only its predicate", async (code) => {
     const error = await rejection(mint({ status: 403, body: { code, message: `agent says ${code}` } }));
 
     expect(error).toBeInstanceOf(AgentError);
@@ -690,7 +687,7 @@ describe("AgentTokenSource response", () => {
     }
   });
 
-  it("30: the predicates match an agent error on the cause chain", () => {
+  it("the predicates match an agent error on the cause chain", () => {
     const agentError = new AgentError("permission_denied", "declined");
     const wrapped = Object.assign(new Error("minting failed"), {
       cause: Object.assign(new Error("inner"), { cause: agentError }),
@@ -700,7 +697,7 @@ describe("AgentTokenSource response", () => {
     expect(isApplicationNotFound(wrapped)).toBe(false);
   });
 
-  it("30: the predicates are false for other errors", () => {
+  it("the predicates are false for other errors", () => {
     const cyclic: Error & { cause?: unknown } = new Error("cyclic");
     cyclic.cause = cyclic;
 
@@ -713,7 +710,7 @@ describe("AgentTokenSource response", () => {
     ["non-JSON", "upstream connect error"],
     ["JSON without code", { error: "boom" }],
     ["empty code", { code: "", message: "x" }],
-  ])("31: a non-200 %s body is an HTTPError carrying the status", async (_name, body) => {
+  ])("a non-200 %s body is an HTTPError carrying the status", async (_name, body) => {
     const error = await rejection(mint({ status: 502, body }));
 
     expect(error).toBeInstanceOf(HTTPError);
@@ -737,7 +734,7 @@ describe("AgentTokenSource response", () => {
     expect((await mint({ body: { token } })).accessToken).toBe(token);
   });
 
-  it("43: rejects a 200 body over 1 MiB without reading the rest", async () => {
+  it("rejects a 200 body over 1 MiB without reading the rest", async () => {
     const error = await rejection(mint({ body: { token: "t".repeat(2 * 1024 * 1024) } }));
 
     expect(error).toBeInstanceOf(AgentResponseError);
@@ -749,14 +746,14 @@ describe("AgentTokenSource response", () => {
     ["a non-string token", { token: 42 }],
     ["a non-JSON body", "<html>"],
     ["a JSON array", "[]"],
-  ])("32: a 200 with %s is an AgentResponseError", async (_name, body) => {
+  ])("a 200 with %s is an AgentResponseError", async (_name, body) => {
     const error = await rejection(mint({ body }));
 
     expect(error).toBeInstanceOf(AgentResponseError);
     expect((error as AgentResponseError).retryable).toBe(false);
   });
 
-  it.each(["abc\r\ndef", "abc\x00", "abc\x7f", "\tabc"])("33: a token with a control character %j is rejected without echoing it", async (token) => {
+  it.each(["abc\r\ndef", "abc\x00", "abc\x7f", "\tabc"])("a token with a control character %j is rejected without echoing it", async (token) => {
     const error = await rejection(mint({ body: { token } }));
 
     expect(error).toBeInstanceOf(AgentResponseError);
@@ -778,7 +775,7 @@ describe("AgentTokenSource response", () => {
     ["a stray continuation byte", [0x80]],
     ["a truncated two-byte sequence", [0xc3]],
     ["an encoded surrogate", [0xed, 0xa0, 0x80]],
-  ])("44: a token holding %s, not valid UTF-8, is an AgentResponseError", async (_name, bytes) => {
+  ])("a token holding %s, not valid UTF-8, is an AgentResponseError", async (_name, bytes) => {
     const body = Buffer.concat([Buffer.from('{"token":"tok'), Buffer.from(bytes), Buffer.from('en"}')]);
 
     const error = await rejection(mint({ body }));
@@ -790,7 +787,7 @@ describe("AgentTokenSource response", () => {
     expect((await mint({ body: { token: "tokén" } })).accessToken).toBe("tokén");
   });
 
-  it.each(Object.values(AgentErrorCode))("34: retryable for %s", (code) => {
+  it.each(Object.values(AgentErrorCode))("retryable for %s", (code) => {
     expect(new AgentError(code, "").retryable).toBe(["resource_exhausted", "unavailable"].includes(code));
   });
 });
@@ -814,7 +811,7 @@ describe("resourceTransport", () => {
     return jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("ok"));
   }
 
-  it("35: sets Authorization: Bearer <token> from the source for the bound resource and scopes", async () => {
+  it("sets Authorization: Bearer <token> from the source for the bound resource and scopes", async () => {
     const source = stubSource();
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source, resource: RESOURCE, scopes: ["read"], fetch: fetchMock as typeof fetch });
@@ -827,7 +824,7 @@ describe("resourceTransport", () => {
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer resource-token");
   });
 
-  it("35: replaces an existing Authorization header and keeps the others", async () => {
+  it("replaces an existing Authorization header and keeps the others", async () => {
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
 
@@ -838,7 +835,7 @@ describe("resourceTransport", () => {
     expect(headers.get("accept")).toBe("application/json");
   });
 
-  it("36: a declined source error reaches the caller and no request is sent", async () => {
+  it("a declined source error reaches the caller and no request is sent", async () => {
     const declined = new AgentError("permission_denied", "the human declined");
     const fetchMock = recordingFetch();
     const send = resourceTransport({
@@ -854,12 +851,12 @@ describe("resourceTransport", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("37: requires a source, then a resource", () => {
+  it("requires a source, then a resource", () => {
     expect(() => resourceTransport({ resource: RESOURCE } as never)).toThrow(ConfigurationError);
     expect(() => resourceTransport({ source: stubSource(), resource: "" })).toThrow(ConfigurationError);
   });
 
-  it("38: leaves the caller's Request and init unchanged", async () => {
+  it("leaves the caller's Request and init unchanged", async () => {
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
     const request = new Request("https://api.example.com", { headers: { Authorization: "Bearer old", "X-Trace": "1" } });
@@ -980,7 +977,7 @@ describe("resourceTransport", () => {
     expect(fetchMock.mock.calls[0][1]).not.toHaveProperty("redirect");
   });
 
-  it("45: attaches the token to the resource's origin, comparing host without case and the default port as absent", async () => {
+  it("attaches the token to the resource's origin, comparing host without case and the default port as absent", async () => {
     const source = stubSource();
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source, resource: "https://API.example", fetch: fetchMock as typeof fetch });
@@ -995,7 +992,7 @@ describe("resourceTransport", () => {
   });
 
   it.each(["https://other.example/x", "http://api.example/x", "https://api.example:8443/x"])(
-    "46: sends a request to %s unchanged without calling the source",
+    "sends a request to %s unchanged without calling the source",
     async (url) => {
       const source = stubSource();
       const fetchMock = recordingFetch();
@@ -1011,7 +1008,7 @@ describe("resourceTransport", () => {
     },
   );
 
-  it("46: sends a foreign Request to another origin unchanged without calling the source", async () => {
+  it("sends a foreign Request to another origin unchanged without calling the source", async () => {
     const source = stubSource();
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source, resource: "https://other.example", fetch: fetchMock as typeof fetch });
@@ -1023,7 +1020,7 @@ describe("resourceTransport", () => {
     expect(fetchMock.mock.calls[0]).toStrictEqual([request, undefined]);
   });
 
-  it("47: refuses an http resource on a non-loopback host", () => {
+  it("refuses an http resource on a non-loopback host", () => {
     const source = stubSource();
 
     expect(() => resourceTransport({ source, resource: "http://api.example" })).toThrow(ConfigurationError);
@@ -1031,7 +1028,7 @@ describe("resourceTransport", () => {
   });
 
   it.each(["http://localhost:8080", "http://127.0.0.1", "http://[::1]:3000"])(
-    "48: attaches the token to the loopback http resource %s",
+    "attaches the token to the loopback http resource %s",
     async (resource) => {
       const fetchMock = recordingFetch();
       const send = resourceTransport({ source: stubSource(), resource, fetch: fetchMock as typeof fetch });
@@ -1042,11 +1039,11 @@ describe("resourceTransport", () => {
     },
   );
 
-  it.each(["urn:example:api", "api.example"])("49: refuses the resource %s", (resource) => {
+  it.each(["urn:example:api", "api.example"])("refuses the resource %s", (resource) => {
     expect(() => resourceTransport({ source: stubSource(), resource })).toThrow(ConfigurationError);
   });
 
-  it("50: sends one Authorization header in place of the request's two", async () => {
+  it("sends one Authorization header in place of the request's two", async () => {
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
 
@@ -1061,7 +1058,7 @@ describe("resourceTransport", () => {
     expect(sent).toStrictEqual([["authorization", "Bearer resource-token"]]);
   });
 
-  it("53: through a replacement fetch, an unset redirect mode is sent as manual, a Request's included", async () => {
+  it("through a replacement fetch, an unset redirect mode is sent as manual, a Request's included", async () => {
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source: stubSource(), resource: RESOURCE, fetch: fetchMock as typeof fetch });
 
@@ -1071,7 +1068,7 @@ describe("resourceTransport", () => {
     expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toStrictEqual(["manual", "manual"]);
   });
 
-  it("53: through a replacement fetch, init redirect follow is a configuration error before the source is called", async () => {
+  it("through a replacement fetch, init redirect follow is a configuration error before the source is called", async () => {
     const source = stubSource();
     const fetchMock = recordingFetch();
     const send = resourceTransport({ source, resource: RESOURCE, fetch: fetchMock as typeof fetch });
@@ -1131,7 +1128,7 @@ describe("resourceTransport", () => {
       await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
     });
 
-    it("51: a redirect to another origin arrives without Authorization", async () => {
+    it("a redirect to another origin arrives without Authorization", async () => {
       const seen: (string | undefined)[] = [];
       const other = await listen((req, res) => {
         seen.push(req.headers.authorization);
@@ -1148,7 +1145,7 @@ describe("resourceTransport", () => {
       expect(seen).toStrictEqual([undefined]);
     });
 
-    it("52: a redirect within the resource's origin keeps Authorization", async () => {
+    it("a redirect within the resource's origin keeps Authorization", async () => {
       const seen: [string | undefined, string | undefined][] = [];
       const resource = await listen((req, res) => {
         seen.push([req.url, req.headers.authorization]);
@@ -1167,8 +1164,7 @@ describe("resourceTransport", () => {
   });
 });
 
-// The SDK-observable half of the spec's Integration Tests, against a fake
-// agent. What only a live agent and zone can show (the prompt, the agent's
+// Tests exercise SDK behavior against a fake agent. What only a live agent and zone can show (the prompt, the agent's
 // cache, the token's claims and signature) is left to the hand-run example.
 describe("integration against a fake agent", () => {
   let resourceServer: http.Server;
@@ -1191,7 +1187,7 @@ describe("integration against a fake agent", () => {
     await new Promise<void>((resolve) => resourceServer.close(() => resolve()));
   });
 
-  it("1: mints with no application credential in the process", async () => {
+  it("mints with no application credential in the process", async () => {
     const agent = await fakeAgent();
 
     const token = await new AgentTokenSource({ socket: agent.socketPath }).resourceToken(RESOURCE);
@@ -1213,7 +1209,7 @@ describe("integration against a fake agent", () => {
     expect(agent.requests).toHaveLength(3);
   });
 
-  it("4: a declined prompt is isDeclined", async () => {
+  it("a declined prompt is isDeclined", async () => {
     const agent = await fakeAgent();
     agent.reply = () => ({ status: 403, body: { code: "permission_denied", message: "declined" } });
 
@@ -1222,7 +1218,7 @@ describe("integration against a fake agent", () => {
     expect(isDeclined(error)).toBe(true);
   });
 
-  it("5: an unknown appId is isApplicationNotFound", async () => {
+  it("an unknown appId is isApplicationNotFound", async () => {
     const agent = await fakeAgent();
     agent.reply = () => ({ status: 404, body: { code: "not_found", message: "no application nope" } });
 
@@ -1231,7 +1227,7 @@ describe("integration against a fake agent", () => {
     expect(isApplicationNotFound(error)).toBe(true);
   });
 
-  it("6: declares appId to the agent", async () => {
+  it("declares appId to the agent", async () => {
     const agent = await fakeAgent();
 
     await new AgentTokenSource({ socket: agent.socketPath, appId: "urn:app:zazu" }).resourceToken(RESOURCE);
@@ -1245,7 +1241,7 @@ describe("integration against a fake agent", () => {
       return fs.mkdtempSync(path.join(os.tmpdir().length > 40 ? "/tmp" : os.tmpdir(), "kc-"));
     }
 
-    it("7: reaches a daemon at the default socket under HOME, with org and zone", async () => {
+    it("reaches a daemon at the default socket under HOME, with org and zone", async () => {
       const dir = home();
       tempDirs.push(dir);
       const runDir = path.join(dir, ".local/state/keycard/run");
@@ -1259,7 +1255,7 @@ describe("integration against a fake agent", () => {
       expect(agent.requests[0].headers["keycard-zone"]).toBe("zone_1");
     });
 
-    it("8: a stopped daemon is a network error naming the default socket", async () => {
+    it("a stopped daemon is a network error naming the default socket", async () => {
       const dir = home();
       tempDirs.push(dir);
 

@@ -125,7 +125,7 @@ describe('registerClient', () => {
     expect(err.retryable).toBe(true);
   });
 
-  it('base row 12c: rejects HTTP 302 with OAuthError carrying status 302 and does not follow it', async () => {
+  it('rejects HTTP 302 with OAuthError carrying status 302 and does not follow it', async () => {
     fetchMock.mockImplementationOnce(async () => metadataResponse());
     fetchMock.mockImplementationOnce(async () => Response.redirect('https://other.example.com/register', 302));
 

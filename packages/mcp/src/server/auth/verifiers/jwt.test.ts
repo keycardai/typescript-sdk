@@ -99,9 +99,9 @@ describe('JSON Web Token Verifier', () => {
   });
 
   it.each([
-    { row: '4a', aud: ['resource-a', 'resource-b'], act: { sub: 'actor', act: { sub: 'previous' } }, expected: ['resource-a', 'resource-b'] },
-    { row: '4b', aud: 'resource-a', act: undefined, expected: ['resource-a'] },
-  ])('row $row: exposes the verified audiences and actor chain', async ({ aud, act, expected }) => {
+    { name: 'multiple audiences with an actor chain', aud: ['resource-a', 'resource-b'], act: { sub: 'actor', act: { sub: 'previous' } }, expected: ['resource-a', 'resource-b'] },
+    { name: 'single audience without an actor', aud: 'resource-a', act: undefined, expected: ['resource-a'] },
+  ])('$name: exposes the verified audiences and actor chain', async ({ aud, act, expected }) => {
     const { privateKey, publicKey } = await crypto.subtle.generateKey(
       { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
       false,
@@ -155,13 +155,13 @@ describe('JSON Web Token Verifier', () => {
       expect(String(warn.mock.calls[0][0])).toMatch(/resource_identifier/);
     });
 
-    it('row 8e: rejects an empty audience list without warning', () => {
+    it('rejects an empty audience list without warning', () => {
       expect(() => new JWTOAuthTokenVerifier(keyring, { issuers: 'https://auth.example.com', audiences: [] }))
         .toThrow(/audiences must not be an empty list/);
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('row 14a: warns once with a legacy string audience', () => {
+    it('warns once with a legacy string audience', () => {
       new JWTOAuthTokenVerifier(keyring, {
         issuers: 'https://auth.example.com',
         audiences: 'https://api.example.com',
@@ -169,7 +169,7 @@ describe('JSON Web Token Verifier', () => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
-    it('row 14: warns once with a legacy audience list', () => {
+    it('warns once with a legacy audience list', () => {
       new JWTOAuthTokenVerifier(keyring, {
         issuers: 'https://auth.example.com',
         audiences: ['https://api.example.com', 'https://api.example.com/mcp'],
@@ -177,7 +177,7 @@ describe('JSON Web Token Verifier', () => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
-    it('rows 8a, 8g, 8h: does not warn in explicit verifier modes', () => {
+    it('does not warn in explicit verifier modes', () => {
       const issuers = 'https://auth.example.com';
       new JWTOAuthTokenVerifier(keyring, { issuers, multiResource: true, audiences: ['service'] });
       new JWTOAuthTokenVerifier(keyring, { issuers, allowAnyAudience: true });

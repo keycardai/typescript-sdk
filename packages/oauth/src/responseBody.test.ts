@@ -81,8 +81,8 @@ function fakeClock(startMs = 1_000_000): Clock {
   };
 }
 
-describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row 36)", () => {
-  it("base row 1: gzip token response inflating above 1 MiB fails with invalid_response", async () => {
+describe("Response body size limit", () => {
+  it("gzip token response inflating above 1 MiB fails with invalid_response", async () => {
     const compressed = gzipSync(Buffer.from(makeOversizedJson(1024), "utf8"));
     expect(compressed.byteLength).toBeLessThan(MAX_RESPONSE_BODY_BYTES);
 
@@ -116,7 +116,7 @@ describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row
     }
   });
 
-  it("base row 1: exact 1 MiB decoded body succeeds and 1 MiB + 1 byte fails", async () => {
+  it("exact 1 MiB decoded body succeeds and 1 MiB + 1 byte fails", async () => {
     let oversized = false;
     const exact = makeExactLimitJson();
     expect(Buffer.byteLength(exact, "utf8")).toBe(MAX_RESPONSE_BODY_BYTES);
@@ -154,7 +154,7 @@ describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row
     [503, true, false],
     [400, false, true],
   ])(
-    "base row 1a: cached discovery with oversized status %i (retryable=%s, negativelyCached=%s)",
+    "cached discovery with oversized status %i (retryable=%s, negativelyCached=%s)",
     async (status, expectedRetryable, expectNegativelyCached) => {
       let calls = 0;
       let failFirst = true;
@@ -234,7 +234,7 @@ describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row
     }
   });
 
-  it("base row 1a: JWKS discovery overflow maps to JWKSDiscoveryError and JWKS fetch overflow maps to JWKSFetchError", async () => {
+  it("JWKS discovery overflow maps to JWKSDiscoveryError and JWKS fetch overflow maps to JWKSFetchError", async () => {
     let mode: "oversized_discovery" | "oversized_jwks" = "oversized_discovery";
 
     const server = await startServer((req, res) => {
@@ -262,7 +262,7 @@ describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row
     }
   });
 
-  it("base row 1c: token endpoint 400 with oversized body raises invalid_response without parsing OAuth error", async () => {
+  it("token endpoint 400 with oversized body raises invalid_response without parsing OAuth error", async () => {
     const prefix = '{"error":"invalid_grant","error_description":"';
     const suffix = '"}';
     const body = prefix + "x".repeat(MAX_RESPONSE_BODY_BYTES - prefix.length - suffix.length + 256) + suffix;
@@ -316,7 +316,7 @@ describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row
     [429, true],
     [503, true],
   ])(
-    "base row 1b & device row 36: waitForDeviceToken wraps oversized %i in DevicePollError with undoubled interval",
+    "waitForDeviceToken wraps oversized %i in DevicePollError with undoubled interval",
     async (status) => {
       let pollCount = 0;
       const server = await startServer((_req, res) => {
@@ -372,7 +372,7 @@ describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row
     [200, true],
     [400, false],
   ])(
-    "device row 36: waitForDeviceToken returns oversized %i as invalid_response directly, without an interval",
+    "waitForDeviceToken returns oversized %i as invalid_response directly, without an interval",
     async (status, expectedRetryable) => {
       let pollCount = 0;
       const server = await startServer((_req, res) => {
@@ -429,7 +429,7 @@ describe("Response body size limit (specs/base.md rows 1, 1a, 1b, 1c; device row
     [429, true],
     [503, true],
   ])(
-    "device row 36: pollDeviceToken oversized status %i throws DeviceGrantError invalid_response (retryable=%s)",
+    "pollDeviceToken oversized status %i throws DeviceGrantError invalid_response (retryable=%s)",
     async (status, expectedRetryable) => {
       const server = await startServer((_req, res) => {
         res.writeHead(status, { "Content-Type": "application/json", Connection: "close" });
