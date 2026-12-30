@@ -580,6 +580,21 @@ describe("FlyTokenSource", () => {
     await expect(source.identityToken()).rejects.toMatchObject({ source: "fly", retryable: true });
   });
 
+  it("rejects with a retryable runtime error when the socket disconnects mid-response", async () => {
+    handler = (req, res) => {
+      res.writeHead(200, { "Content-Length": 100 });
+      res.write("partial-token", () => req.socket.destroy());
+    };
+    const source = new FlyTokenSource({ socketPath });
+
+    await expect(source.identityToken()).rejects.toMatchObject({
+      name: "WorkloadIdentityRuntimeError",
+      source: "fly",
+      retryable: true,
+      cause: { code: "ECONNRESET" },
+    });
+  });
+
   it("throws a runtime error with the cause when the socket is missing", async () => {
     const source = new FlyTokenSource({ socketPath: "/no/such/api.sock" });
 
