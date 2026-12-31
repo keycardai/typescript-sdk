@@ -178,6 +178,23 @@ describe('exchangeAuthorizationCode', () => {
     expect(thrown).toBeInstanceOf(OAuthError);
     expect((thrown as OAuthError).errorCode).toBe('invalid_grant');
     expect((thrown as OAuthError).message).toBe('Authorization code expired');
+    expect(thrown).toMatchObject({ status: 400, retryable: false });
+  });
+
+  it.each([
+    { errorCode: 'invalid_request', status: 400, retryable: false },
+    { errorCode: 'invalid_client', status: 429, retryable: true },
+    { errorCode: 'invalid_client', status: 503, retryable: true },
+  ])('classifies $errorCode on HTTP $status as retryable=$retryable', async ({ errorCode, status, retryable }) => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => jsonResponse(status, { error: errorCode }));
+
+    await expect(exchangeAuthorizationCode(ISSUER, 'code', {
+      codeVerifier: 'v',
+      redirectUri: 'http://localhost:8080/callback',
+    })).rejects.toMatchObject({ errorCode, status, retryable });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('throws when the AS does not advertise token_endpoint', async () => {
