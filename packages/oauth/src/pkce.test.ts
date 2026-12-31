@@ -115,7 +115,7 @@ describe('exchangeAuthorizationCode', () => {
     { scope: 'openid offline_access', refreshToken: undefined, expected: ['openid', 'offline_access'] },
     { scope: 'openid', refreshToken: 'rt', expected: ['openid'] },
     { scope: undefined, refreshToken: 'rt', expected: undefined },
-  ])('row 36: the code exchange reports only response scope ($scope)', async ({ scope, refreshToken, expected }) => {
+  ])('the code exchange reports only response scope ($scope)', async ({ scope, refreshToken, expected }) => {
     fetchMock
       .mockImplementationOnce(async () => metadataResponse())
       .mockImplementationOnce(async () =>
@@ -248,7 +248,7 @@ describe('exchangeAuthorizationCode', () => {
     });
   });
 
-  it('base row 12c: rejects HTTP 302 with OAuthError carrying status 302 and does not follow it', async () => {
+  it('rejects HTTP 302 with OAuthError carrying status 302 and does not follow it', async () => {
     fetchMock
       .mockImplementationOnce(async () => metadataResponse())
       .mockImplementationOnce(async () => Response.redirect('https://other.example.com/token', 302));
@@ -412,7 +412,7 @@ describe('authenticate', () => {
     { query: '?scope=openid%20offline_access', scopes: ['openid'], expected: ['openid'] },
     { query: '', expected: [] },
     { query: '?scope=openid%20offline_access', expected: ['openid offline_access'] },
-  ])('row 36: authorize and authenticate use only the intended scopes ($query, $scopes)', async ({ query, scopes, expected }) => {
+  ])('authorize and authenticate use only the intended scopes ($query, $scopes)', async ({ query, scopes, expected }) => {
     const endpoint = `${ISSUER}/authorize${query}`;
     const clientId = 'my-client';
     const redirectUri = 'http://localhost:8765/callback';
@@ -673,7 +673,7 @@ describe('buildAuthorizeUrl', () => {
     codeChallenge: 'challenge-abc',
   };
 
-  it('row 3a: preserves unrelated parameters and replaces SDK parameters', async () => {
+  it('preserves unrelated parameters and replaces SDK parameters', async () => {
     const { buildAuthorizeUrl } = await import('./pkce.js');
     const url = new URL(buildAuthorizeUrl(
       'https://as.example/authorize?tenant=acme&client_id=x&client%5Fid=y',
@@ -690,7 +690,7 @@ describe('buildAuthorizeUrl', () => {
     [{ resource: 'a' }, ['a']],
     [{ resources: [] }, ['https://old']],
     [{}, ['https://old']],
-  ])('row 3b: merges SDK resources %j into the authorize URL', async (inputs, expected) => {
+  ])('merges SDK resources %j into the authorize URL', async (inputs, expected) => {
     const { buildAuthorizeUrl } = await import('./pkce.js');
     const url = new URL(buildAuthorizeUrl(
       'https://as.example/authorize?resource=https://old',

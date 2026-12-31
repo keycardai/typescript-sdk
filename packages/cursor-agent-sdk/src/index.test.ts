@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import * as pkg from "./index.js";
 
 describe("package surface", () => {
-  it("row 22: exports the verifier, the factories, headersFor and the errors, with no runtime SDK import", () => {
+  it("exports the verifier, the factories, headersFor and the errors, with no runtime SDK import", () => {
     expect(typeof pkg.keycardAuth).toBe("function");
     expect(Object.isFrozen(pkg.Keycard)).toBe(true);
     expect(pkg.Keycard.asSelf).toBe(pkg.asSelf);

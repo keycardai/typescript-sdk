@@ -170,7 +170,7 @@ describe("interactive background access", () => {
     background: false,
   };
 
-  it.each([true, false, undefined])("row 65: adds offline_access only when requested (background=%s)", async (background) => {
+  it.each([true, false, undefined])("adds offline_access only when requested (background=%s)", async (background) => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -184,7 +184,7 @@ describe("interactive background access", () => {
     );
   });
 
-  it("row 65: does not duplicate a manually requested offline_access scope", async () => {
+  it("does not duplicate a manually requested offline_access scope", async () => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -200,7 +200,7 @@ describe("interactive background access", () => {
     { scope: ["offline_access"], approved: true },
     { scope: ["calendar.read"], approved: false },
     { scope: undefined, approved: false },
-  ])("row 66: records background from response scope $scope", async ({ scope, approved }) => {
+  ])("records background from response scope $scope", async ({ scope, approved }) => {
     for (const refreshToken of [undefined, "refresh-token"]) {
       for (const background of [false, undefined]) {
         resetInteractiveDefinitions();
@@ -220,7 +220,7 @@ describe("interactive background access", () => {
     }
   });
 
-  it.each([false, undefined])("row 67: parks without refreshing a covering foreground or legacy grant (%s)", async (approval) => {
+  it.each([false, undefined])("parks without refreshing a covering foreground or legacy grant (%s)", async (approval) => {
     const tokens = memoryAuthorizedTokenStore();
     const { background: _background, ...legacy } = foreground;
     await tokens.put(PRINCIPAL_KEY, {
@@ -237,7 +237,7 @@ describe("interactive background access", () => {
     expect(flow.refreshes).toHaveLength(0);
   });
 
-  it("row 68: refreshes a covering background grant and preserves approval without response scope", async () => {
+  it("refreshes a covering background grant and preserves approval without response scope", async () => {
     const tokens = memoryAuthorizedTokenStore();
     await tokens.put(PRINCIPAL_KEY, {
       ...foreground,
@@ -255,7 +255,7 @@ describe("interactive background access", () => {
     expect(await tokens.list(PRINCIPAL_KEY)).toMatchObject([{ background: true }]);
   });
 
-  it("row 69: discards the background grant and parks when refresh is refused", async () => {
+  it("discards the background grant and parks when refresh is refused", async () => {
     const tokens = memoryAuthorizedTokenStore();
     await tokens.put(PRINCIPAL_KEY, {
       ...foreground,
@@ -280,7 +280,7 @@ describe("interactive background access", () => {
   it.each([
     { scope: ["calendar.read"] },
     { scope: undefined },
-  ])("row 70: missing approval leaves the previous grant unchanged ($scope)", async ({ scope }) => {
+  ])("missing approval leaves the previous grant unchanged ($scope)", async ({ scope }) => {
     const tokens = memoryAuthorizedTokenStore();
     await tokens.put(PRINCIPAL_KEY, foreground);
     const flow = recordingFlow({
@@ -301,7 +301,7 @@ describe("interactive background access", () => {
     expect(await tokens.list(PRINCIPAL_KEY)).toEqual([foreground]);
   });
 
-  it.each([false, true])("row 71: no token reaches the parked tool on either callback route (stable=%s)", async (stable) => {
+  it.each([false, true])("no token reaches the parked tool on either callback route (stable=%s)", async (stable) => {
     const attempt = "https://agent.example.com/eve/v1/connections/calendar/callback/attempt-1/token-1";
     const principal = userPrincipal();
     const tokens = memoryAuthorizedTokenStore();
@@ -341,7 +341,7 @@ describe("interactive background access", () => {
     expect(await tokens.list(PRINCIPAL_KEY)).toEqual([]);
   });
 
-  it.each([false, true])("row 36: refuses unchecked grants during a checked refresh (prior writer=%s)", async (priorWriter) => {
+  it.each([false, true])("refuses unchecked grants during a checked refresh (prior writer=%s)", async (priorWriter) => {
     const tokens = memoryAuthorizedTokenStore();
     const verified = {
       ...foreground,
@@ -394,7 +394,7 @@ describe("interactive background access", () => {
     expect(await tokens.list(PRINCIPAL_KEY)).toMatchObject([{ accessToken: "unchecked-token" }]);
   });
 
-  it("row 72: replaces a grant with the union of coverage for both connections", async () => {
+  it("replaces a grant with the union of coverage for both connections", async () => {
     const tokens = memoryAuthorizedTokenStore();
     await tokens.put(PRINCIPAL_KEY, foreground);
     const scopes = ["calendar.read", "docs.read", "calendar.write", "offline_access"];
@@ -479,7 +479,7 @@ describe("interactive background access", () => {
     expect(await tokens.list(PRINCIPAL_KEY)).toHaveLength(2);
   });
 
-  it.each([false, true])("row 72: keeps a grant whose current coverage was not approved (expanded=%s)", async (expanded) => {
+  it.each([false, true])("keeps a grant whose current coverage was not approved (expanded=%s)", async (expanded) => {
     const tokens = memoryAuthorizedTokenStore();
     const earlier = { ...foreground, scopes: expanded ? ["calendar.read"] : foreground.scopes };
     await tokens.put(PRINCIPAL_KEY, earlier);
@@ -870,7 +870,7 @@ describe("interactive", () => {
 /**
  * With no explicit or derived `clientId`, eve mints a new callback URL per
  * attempt, and RFC 9700 requires the server to match `redirect_uri` by exact
- * string comparison. These cover the arrangement that satisfies both (row 23):
+ * string comparison. These cover the arrangement that satisfies both:
  * each attempt registers a public client bound to its callback, and the code
  * is redeemed by that same client with no secret sent.
  */
@@ -903,7 +903,7 @@ describe("interactive per-attempt client registration", () => {
     expect(started.resume.clientId).toBe("attempt-client-1");
   });
 
-  it("row 23: with no explicit or derived clientId, each attempt registers its own public client and callback", async () => {
+  it("with no explicit or derived clientId, each attempt registers its own public client and callback", async () => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -1079,7 +1079,7 @@ describe("interactive confidential client through the stable callback route", ()
   const ATTEMPT = "https://agent.example.com/eve/v1/connections/docs/callback/attempt-1/token-1";
   const ROUTE = "https://agent.example.com/keycard/callback";
 
-  it("row 47: registers nothing, sends the stable route as redirect_uri, and redeems and refreshes with the secret", async () => {
+  it("registers nothing, sends the stable route as redirect_uri, and redeems and refreshes with the secret", async () => {
     const flow = recordingFlow({
       completion: {
         accessToken: "granted-token",
@@ -1153,7 +1153,7 @@ describe("interactive confidential client through the stable callback route", ()
     ]);
   });
 
-  it("row 47: a mismatched state is still rejected on the confidential path", async () => {
+  it("a mismatched state is still rejected on the confidential path", async () => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -1195,7 +1195,7 @@ describe("interactive confidential client through the stable callback route", ()
     ).rejects.toMatchObject({ reason: FailureReason.INVALID_CALLBACK });
   });
 
-  it("row 49: with no explicit or derived clientId, the per-attempt path is byte-for-byte unchanged", async () => {
+  it("with no explicit or derived clientId, the per-attempt path is byte-for-byte unchanged", async () => {
     const run = async (): Promise<unknown> => {
       resetInteractiveDefinitions();
       const flow = recordingFlow({
@@ -1239,7 +1239,7 @@ describe("interactive confidential client through the stable callback route", ()
     };
 
     const observed = await run();
-    // The record rows 23, 24 and 26 pin, spelled out rather than derived.
+    // Spell out the expected record rather than deriving it.
     expect(observed).toEqual({
       challenge: {
         url: `https://zone.example.com/authorize?state=state-1&redirect_uri=${ATTEMPT}`,
@@ -1283,7 +1283,7 @@ describe("interactive confidential client through the stable callback route", ()
     });
   });
 
-  it("row 50: applicationCredential and clientSecret are mutually exclusive, and clientSecret or a non-WorkloadIdentity credential requires clientId", () => {
+  it("applicationCredential and clientSecret are mutually exclusive, and clientSecret or a non-WorkloadIdentity credential requires clientId", () => {
     const workloadCredential = new WorkloadIdentity(() => "platform-token", {
       clientId: "app-credential-1",
     });
@@ -1493,7 +1493,7 @@ describe("interactive grant lifecycle", () => {
     expect(result.token).toBe("granted-token");
   });
 
-  it("row 27a: deletes a grant held by a different client and parks on invalid_client", async () => {
+  it("deletes a grant held by a different client and parks on invalid_client", async () => {
     const flow = recordingFlow({
       refresh: new RefreshGrantError("invalid_client", "client not found", {
         retryable: false,
@@ -1568,7 +1568,7 @@ describe("interactive grant lifecycle", () => {
     },
   );
 
-  it("row 27b: keeps the configured client's grant and fails on invalid_client", async () => {
+  it("keeps the configured client's grant and fails on invalid_client", async () => {
     const flow = recordingFlow({
       completion: {
         accessToken: "granted-token",
@@ -1865,7 +1865,7 @@ describe("interactive sign-in identity check", () => {
     throw new Error("expected the call to fail");
   }
 
-  it("row 24: journals no expected subject into the resume state", async () => {
+  it("journals no expected subject into the resume state", async () => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -1883,7 +1883,7 @@ describe("interactive sign-in identity check", () => {
     expect(JSON.stringify(started.resume)).not.toContain(ZONE_USER);
   });
 
-  it("row 31: issues no link and registers no client when the expected subject is unknown", async () => {
+  it("issues no link and registers no client when the expected subject is unknown", async () => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -1912,7 +1912,7 @@ describe("interactive sign-in identity check", () => {
     expect(flow.begins).toEqual([]);
   });
 
-  it("row 31 (throw): a failing lookup before the link is retryable", async () => {
+  it("a failing lookup before the link is retryable", async () => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -1930,7 +1930,7 @@ describe("interactive sign-in identity check", () => {
     expect(flow.begins).toEqual([]);
   });
 
-  it("row 32: requests openid alongside requestScopes, once", async () => {
+  it("requests openid alongside requestScopes, once", async () => {
     const flow = recordingFlow();
     const auth = interactive({
       resource: CALENDAR,
@@ -1962,7 +1962,7 @@ describe("interactive sign-in identity check", () => {
     expect(flow.begins[2]?.scopes).toEqual(["calendar.read"]);
   });
 
-  it("row 33: stores nothing when UserInfo names a different user", async () => {
+  it("stores nothing when UserInfo names a different user", async () => {
     const flow = recordingFlow({
       userinfo: { sub: OTHER_ZONE_USER, claims: { sub: OTHER_ZONE_USER, email: "other@example.com" } },
     });
@@ -1985,7 +1985,7 @@ describe("interactive sign-in identity check", () => {
     ).rejects.toMatchObject({ name: "ConnectionAuthorizationRequiredError" });
   });
 
-  it("row 33: compares sub exactly, with no case folding", async () => {
+  it("compares sub exactly, with no case folding", async () => {
     const flow = recordingFlow({
       userinfo: { sub: ZONE_USER.toUpperCase(), claims: { sub: ZONE_USER.toUpperCase() } },
     });
@@ -1996,7 +1996,7 @@ describe("interactive sign-in identity check", () => {
     expect(await tokens.list(PRINCIPAL_KEY)).toEqual([]);
   });
 
-  it("row 34: stores nothing when the identity cannot be verified after redemption", async () => {
+  it("stores nothing when the identity cannot be verified after redemption", async () => {
     const cases: Array<{
       name: string;
       userinfo?: Error | UserInfoResponse;
@@ -2051,7 +2051,7 @@ describe("interactive sign-in identity check", () => {
     }
   });
 
-  it("row 35: a refresh keeps the verified subject and asks UserInfo nothing", async () => {
+  it("a refresh keeps the verified subject and asks UserInfo nothing", async () => {
     const flow = recordingFlow({
       completion: {
         accessToken: "granted-token",
@@ -2085,7 +2085,7 @@ describe("interactive sign-in identity check", () => {
     });
   });
 
-  it("row 36: serves a checking definition only a grant verified for its subject, deleting nothing", async () => {
+  it("serves a checking definition only a grant verified for its subject, deleting nothing", async () => {
     const tokens = memoryAuthorizedTokenStore();
     const checkedForOther = interactive({
       resource: CALENDAR,
@@ -2142,7 +2142,7 @@ describe("interactive sign-in identity check", () => {
     expect(match.token).toBe("granted-token");
   });
 
-  it("row 37: insufficient_authorization on refresh removes the grant and parks", async () => {
+  it("insufficient_authorization on refresh removes the grant and parks", async () => {
     for (const check of [true, false]) {
       const flow = recordingFlow({
         completion: {
@@ -2173,7 +2173,7 @@ describe("interactive sign-in identity check", () => {
     }
   });
 
-  it("row 38: prompt=login appears exactly once, replacing the flow's own prompt", async () => {
+  it("prompt=login appears exactly once, replacing the flow's own prompt", async () => {
     const flow = recordingFlow();
     const base = flow.begin.bind(flow);
     flow.begin = async (beginOptions) => {
@@ -2207,7 +2207,7 @@ describe("interactive sign-in identity check", () => {
     expect(new URL(started.challenge.url).searchParams.getAll("prompt")).toEqual(["consent"]);
   });
 
-  it("row 39: getToken with a lookup that throws is retryable and keeps the grant; nothing matches and parks", async () => {
+  it("getToken with a lookup that throws is retryable and keeps the grant; nothing matches and parks", async () => {
     const flow = recordingFlow();
     const tokens = memoryAuthorizedTokenStore();
     let mode: "ok" | "throw" | "nothing" = "ok";
@@ -2420,7 +2420,7 @@ describe("interactive confidential client with an applicationCredential", () => 
       }));
   }
 
-  it("row 48: registers nothing, and redeems and refreshes with the credential's assertion and client_id", async () => {
+  it("registers nothing, and redeems and refreshes with the credential's assertion and client_id", async () => {
     const calls = zone();
     const { credential } = vercelCredential(CREDENTIAL_ID);
     const tokens = memoryAuthorizedTokenStore();
@@ -2484,7 +2484,7 @@ describe("interactive confidential client with an applicationCredential", () => 
     expect(grant?.refreshToken).toBe("refresh-2");
   });
 
-  it("row 51: a credential that cannot authenticate the client is a configuration error at definition time", () => {
+  it("a credential that cannot authenticate the client is a configuration error at definition time", () => {
     const calls = zone();
     const unnamed = vercelCredential();
     expect(() =>
@@ -2523,7 +2523,7 @@ describe("interactive confidential client with an applicationCredential", () => 
     expect(calls).toEqual([]);
   });
 
-  it("row 52: nothing credential-shaped is journaled or stored, and a second definition refreshes with its own credential", async () => {
+  it("nothing credential-shaped is journaled or stored, and a second definition refreshes with its own credential", async () => {
     const calls = zone();
     const first = vercelCredential(CREDENTIAL_ID);
     const tokens = memoryAuthorizedTokenStore();
@@ -2576,7 +2576,7 @@ describe("interactive confidential client with an applicationCredential", () => 
     expect(refresh.form.get("client_assertion")).toBe("vercel-oidc-1");
   });
 
-  it("row 62: derives clientId from a WorkloadIdentity credential when omitted, with no registration, and redeems and refreshes with its assertion and client_id", async () => {
+  it("derives clientId from a WorkloadIdentity credential when omitted, with no registration, and redeems and refreshes with its assertion and client_id", async () => {
     const calls = zone();
     const { credential } = vercelCredential(CREDENTIAL_ID);
     const tokens = memoryAuthorizedTokenStore();
@@ -2638,7 +2638,7 @@ describe("interactive confidential client with an applicationCredential", () => 
     expect(grant?.refreshToken).toBe("refresh-2");
   });
 
-  it("row 63: an explicit clientId different from the WorkloadIdentity credential's client_id is a configuration error at definition time", () => {
+  it("an explicit clientId different from the WorkloadIdentity credential's client_id is a configuration error at definition time", () => {
     const calls = zone();
     const { credential, fetched } = vercelCredential(CREDENTIAL_ID);
     expect(() =>
@@ -2653,7 +2653,7 @@ describe("interactive confidential client with an applicationCredential", () => 
     expect(calls).toEqual([]);
   });
 
-  it("row 64: a WorkloadIdentity without client_id and no explicit clientId is a configuration error at definition time", () => {
+  it("a WorkloadIdentity without client_id and no explicit clientId is a configuration error at definition time", () => {
     const calls = zone();
     const unnamed = vercelCredential();
     expect(() =>

@@ -130,7 +130,7 @@ describe("WorkloadIdentity", () => {
     expect(calls).toBe(2);
   });
 
-  it.each([undefined, 429, 503])("row 23: wraps an unmarked custom source error with status %s", async (status) => {
+  it.each([undefined, 429, 503])("wraps an unmarked custom source error with status %s", async (status) => {
     const cause = new Error("socket unavailable");
     if (status !== undefined) {
       Object.assign(cause, { cause: { status } });
@@ -165,7 +165,7 @@ describe("WorkloadIdentity", () => {
     ).rejects.toBe(typed);
   });
 
-  it("row 24: passes through an explicitly marked custom error", async () => {
+  it("passes through an explicitly marked custom error", async () => {
     const cause = new Error("source unavailable");
     const typed = new WorkloadIdentityRuntimeError("transient", {
       source: "test-source",
@@ -237,7 +237,7 @@ describe("WorkloadIdentity clientAuthentication", () => {
   });
 });
 
-it("row 4f: exposes a read-only clientId without calling the token source", () => {
+it("exposes a read-only clientId without calling the token source", () => {
   let calls = 0;
   const source = () => {
     calls++;
@@ -303,9 +303,9 @@ describe("FileTokenSource", () => {
   });
 
   it.each([
-    [21, (path: string) => fs.writeFileSync(path, "")],
-    [22, (path: string) => fs.rmSync(path)],
-  ] as const)("row %i: invalidated file is retryable after construction", async (_row, invalidate) => {
+    ["emptied", (path: string) => fs.writeFileSync(path, "")],
+    ["deleted", (path: string) => fs.rmSync(path)],
+  ] as const)("an %s file is retryable after construction", async (_name, invalidate) => {
     const file = makeTokenFile("initial-token");
     const source = new FileTokenSource({ tokenFilePath: file });
 
@@ -318,7 +318,7 @@ describe("FileTokenSource", () => {
 });
 
 describe("EKSWorkloadIdentity (deprecated)", () => {
-  it("row 22: distinguishes a missing file at construction from a missing projected token at request time", async () => {
+  it("distinguishes a missing file at construction from a missing projected token at request time", async () => {
     const tokenFilePath = makeTokenFile("eks-token");
     const credential = new EKSWorkloadIdentity({ tokenFilePath });
     fs.rmSync(tokenFilePath);
@@ -429,7 +429,7 @@ describe("GCPMetadataTokenSource", () => {
     }
   });
 
-  it.each(["", '{"error":"invalid_client"}'])("row 20: retries a GCP 429 with body %s", async (body) => {
+  it.each(["", '{"error":"invalid_client"}'])("retries a GCP 429 with body %s", async (body) => {
     handler = (_req, res) => { res.writeHead(429); res.end(body); };
     const source = new GCPMetadataTokenSource({ audience: "https://zone.example.com", metadataUrl });
     await expect(source.identityToken()).rejects.toMatchObject({ source: "gcp-metadata", retryable: true });
@@ -574,7 +574,7 @@ describe("FlyTokenSource", () => {
     }
   });
 
-  it.each(["", '{"error":"invalid_client"}'])("row 20: retries a Fly 429 with body %s", async (body) => {
+  it.each(["", '{"error":"invalid_client"}'])("retries a Fly 429 with body %s", async (body) => {
     handler = (_req, res) => { res.writeHead(429); res.end(body); };
     const source = new FlyTokenSource({ socketPath });
     await expect(source.identityToken()).rejects.toMatchObject({ source: "fly", retryable: true });

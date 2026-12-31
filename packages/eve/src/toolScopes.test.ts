@@ -26,13 +26,13 @@ function ctx(current: SessionAuthContext | null) {
 }
 
 describe("tool scopes", () => {
-  it("row 40: a Keycard principal carrying the scope passes", () => {
+  it("a Keycard principal carrying the scope passes", () => {
     const current = principal("read write");
     expect(missingToolScopes(ctx(current), ["write"])).toEqual([]);
     expect(requireToolScopes(ctx(current), ["write"])).toBe(current);
   });
 
-  it("row 41: a missing scope is listed and thrown", () => {
+  it("a missing scope is listed and thrown", () => {
     const c = ctx(principal("read"));
     expect(missingToolScopes(c, ["read", "write"])).toEqual(["write"]);
     expect(() => requireToolScopes(c, ["read", "write"])).toThrow(InsufficientScopeError);
@@ -41,13 +41,13 @@ describe("tool scopes", () => {
     );
   });
 
-  it("row 42: string and list forms grant the same scopes", () => {
+  it("string and list forms grant the same scopes", () => {
     expect(missingToolScopes(ctx(principal("read write")), ["read", "write"])).toEqual([]);
     expect(missingToolScopes(ctx(principal(["read", "write"])), ["read", "write"])).toEqual([]);
     expect(missingToolScopes(ctx(principal(undefined)), ["read"])).toEqual(["read"]);
   });
 
-  it("row 43: an unauthenticated turn is missing every scope", () => {
+  it("an unauthenticated turn is missing every scope", () => {
     expect(missingToolScopes(ctx(null), ["read", "write"])).toEqual(["read", "write"]);
     expect(() => requireToolScopes(ctx(null), ["read"])).toThrow(InsufficientScopeError);
     expect(() => requireToolScopes(ctx(null), ["read"])).toThrow(
@@ -55,7 +55,7 @@ describe("tool scopes", () => {
     );
   });
 
-  it("row 44: a scope attribute from a non-Keycard principal is ignored", () => {
+  it("a scope attribute from a non-Keycard principal is ignored", () => {
     const other = principal("read write", {
       authenticator: "oidc",
       issuer: "https://idp.example.com",
@@ -64,7 +64,7 @@ describe("tool scopes", () => {
     expect(() => requireToolScopes(ctx(other), ["read"])).toThrow(InsufficientScopeError);
   });
 
-  it("row 44: zoneUrl pins the issuer, trailing slash tolerated", () => {
+  it("zoneUrl pins the issuer, trailing slash tolerated", () => {
     const c = ctx(principal("read"));
     expect(missingToolScopes(c, ["read"], { zoneUrl: `${ZONE}/` })).toEqual([]);
     expect(missingToolScopes(c, ["read"], { zoneUrl: "https://other.example.com" })).toEqual([

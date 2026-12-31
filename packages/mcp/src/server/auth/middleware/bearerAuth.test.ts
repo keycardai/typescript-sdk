@@ -371,7 +371,7 @@ describe("requireBearerAuth middleware", () => {
   });
 
   describe("missing-audience warning at construction", () => {
-    it("row 8e: rejects empty audiences even with a supplied verifier", () => {
+    it("rejects empty audiences even with a supplied verifier", () => {
       expect(() => requireBearerAuth({ verifier: mockVerifier, audiences: [] }))
         .toThrow(/audiences must not be an empty list/);
     });
@@ -389,7 +389,7 @@ describe("requireBearerAuth middleware", () => {
       expect(String(warn.mock.calls[0][0])).toMatch(/resource_identifier/);
     });
 
-    it("row 14a: warns once when built from issuers with a legacy scalar audience", () => {
+    it("warns once when built from issuers with a legacy scalar audience", () => {
       requireBearerAuth({
         issuers: "https://auth.example.com",
         audiences: "https://api.example.com",
@@ -397,7 +397,7 @@ describe("requireBearerAuth middleware", () => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
-    it("row 7: warns once for a legacy setup even with a custom verifier", () => {
+    it("warns once for a legacy setup even with a custom verifier", () => {
       requireBearerAuth({ verifier: mockVerifier });
       expect(warn).toHaveBeenCalledTimes(1);
     });
@@ -408,9 +408,9 @@ describe("requireBearerAuth middleware", () => {
     const metadataUrl = "https://api.example.com/.well-known/oauth-protected-resource/mcp?q=1";
 
     it.each([
-      { rows: "1, 12, 12c and gate 2", target: "/mcp?q=1", challenge: `Bearer resource_metadata="${metadataUrl}"` },
-      { rows: "12a", target: "/mcp?q=2", challenge: "Bearer" },
-    ])("rows $rows: matches request target, not host headers", async ({ target, challenge }) => {
+      { name: "exact request target", target: "/mcp?q=1", challenge: `Bearer resource_metadata="${metadataUrl}"` },
+      { name: "different query", target: "/mcp?q=2", challenge: "Bearer" },
+    ])("$name: matches request target, not host headers", async ({ target, challenge }) => {
       mockRequest.protocol = "http";
       mockRequest.host = "internal.example";
       mockRequest.headers = { "x-forwarded-host": "attacker.example", "x-forwarded-proto": "http" };
@@ -421,9 +421,9 @@ describe("requireBearerAuth middleware", () => {
     });
 
     it.each([
-      { rows: "8, integration 2", aud: ["https://api.example.com/other"], status: 401, description: "invalid_token" },
-      { rows: "15", aud: ["other", resourceIdentifier], status: undefined, description: undefined },
-    ])("rows $rows: checks the exact configured audience", async ({ aud, status, description }) => {
+      { name: "nearby URL is rejected", aud: ["https://api.example.com/other"], status: 401, description: "invalid_token" },
+      { name: "matching audience follows another value", aud: ["other", resourceIdentifier], status: undefined, description: undefined },
+    ])("$name: checks the exact configured audience", async ({ aud, status, description }) => {
       mockVerifyAccessToken.mockResolvedValue({ token: "token", clientId: "client", scopes: [], aud });
       mockRequest.headers = { authorization: "Bearer token" };
       mockRequest.originalUrl = "/mcp?q=1";
@@ -695,7 +695,7 @@ describe("requireBearerAuth middleware", () => {
       expect("hidden" in JSON.parse(JSON.stringify(auth))).toBe(false);
     });
 
-    it("gate row 6: does not advertise another route's document on insufficient scope", async () => {
+    it("does not advertise another route's document on insufficient scope", async () => {
       mockVerifyAccessToken.mockResolvedValue({ token: "token", clientId: "client", scopes: [], aud: [resourceIdentifier] });
       mockRequest.headers = { authorization: "Bearer token" };
       mockRequest.originalUrl = "/tools";
@@ -708,7 +708,7 @@ describe("requireBearerAuth middleware", () => {
     });
 
     it.each([{ resourceIdentifier: "urn:example:service" }, { allowAnyAudience: true }])(
-      "gate row 7: verifier-only mode %j has no metadata challenge",
+      "verifier-only mode %j has no metadata challenge",
       async mode => {
         await requireBearerAuth({ verifier: mockVerifier, ...mode })(mockRequest as Request, mockResponse as Response, nextFunction);
         expect(mockResponse.status).toHaveBeenCalledWith(401);

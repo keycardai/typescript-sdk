@@ -60,7 +60,7 @@ class AssertionCredential implements ApplicationCredential {
 }
 
 describe("impersonate", () => {
-  it("row 1: exchanges for the Keycard principal and returns an authorization header", async () => {
+  it("exchanges for the Keycard principal and returns an authorization header", async () => {
     const client = fakeZoneClient();
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client });
     const result = await auth(session(keycardPrincipal()));
@@ -69,7 +69,7 @@ describe("impersonate", () => {
     expect(client.calls.exchanges).toHaveLength(0);
   });
 
-  it("row 2: a callable userIdentifier receives any principal and bypasses the Keycard check", async () => {
+  it("a callable userIdentifier receives any principal and bypasses the Keycard check", async () => {
     const client = fakeZoneClient();
     const seen: Array<AuthContext | null> = [];
     const auth = impersonate({
@@ -87,7 +87,7 @@ describe("impersonate", () => {
     expect(client.calls.impersonations[0]?.userIdentifier).toBe("mapped-user");
   });
 
-  it("row 5: fails principal_required for null, foreign, service and other-zone principals", async () => {
+  it("fails principal_required for null, foreign, service and other-zone principals", async () => {
     const client = fakeZoneClient();
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client });
     const cases: Array<AuthContext | null> = [
@@ -111,7 +111,7 @@ describe("impersonate", () => {
     expect(error.reason).toBe(FailureReason.PRINCIPAL_REQUIRED);
   });
 
-  it("rows 6 and 9: one grant serves turns and sessions of the same principal, whatever the continuationKey", async () => {
+  it("one grant serves turns and sessions of the same principal, whatever the continuationKey", async () => {
     const client = fakeZoneClient({ expiresIn: 3600 });
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client });
     const a = await auth(session(keycardPrincipal(), { continuationKey: "k1" }));
@@ -122,7 +122,7 @@ describe("impersonate", () => {
     expect(c.headers).toEqual(a.headers);
   });
 
-  it("row 7: a token within the skew is replaced", async () => {
+  it("a token within the skew is replaced", async () => {
     const client = fakeZoneClient({ expiresIn: 30 });
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client, expirySkewSeconds: 60 });
     const a = await auth(session(keycardPrincipal()));
@@ -131,7 +131,7 @@ describe("impersonate", () => {
     expect(b.headers.authorization).not.toEqual(a.headers.authorization);
   });
 
-  it("row 8: two principals never share a token", async () => {
+  it("two principals never share a token", async () => {
     const client = fakeZoneClient({ expiresIn: 3600 });
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client });
     const a = await auth(session(keycardPrincipal({ principalId: "user-1" })));
@@ -140,7 +140,7 @@ describe("impersonate", () => {
     expect(a.headers.authorization).not.toEqual(b.headers.authorization);
   });
 
-  it("row 10: a zone refusal is acquisition_failed naming the code and resource, never a token", async () => {
+  it("a zone refusal is acquisition_failed naming the code and resource, never a token", async () => {
     const client = fakeZoneClient({ fail: new Error("unauthorized_client") });
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client });
     const error = await failure(auth(session(keycardPrincipal())));
@@ -155,14 +155,14 @@ describe("impersonate", () => {
     expect(unknown.message).toContain("invalid_grant");
   });
 
-  it("row 25: headerName changes the header", async () => {
+  it("headerName changes the header", async () => {
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client: fakeZoneClient(), headerName: "x-api-key" });
     const result = await auth(session(keycardPrincipal()));
     expect(Object.keys(result.headers)).toEqual(["x-api-key"]);
     expect(result.headers["x-api-key"]).toMatch(/^Bearer /);
   });
 
-  it("row 13: a string userIdentifier is a definition-time error", () => {
+  it("a string userIdentifier is a definition-time error", () => {
     expect(() =>
       impersonate({ resource: CALENDAR, zoneUrl: ZONE, userIdentifier: "fixed" as unknown as () => string }),
     ).toThrow(AuthProviderConfigurationError);
@@ -170,7 +170,7 @@ describe("impersonate", () => {
 });
 
 describe("asSelf", () => {
-  it("rows 3 and 4: client credentials with scopes, session.auth not read", async () => {
+  it("client credentials with scopes, session.auth not read", async () => {
     const client = fakeZoneClient();
     const auth = asSelf({ resource: CALENDAR, zoneUrl: ZONE, client, requestScopes: ["a", "b"] });
     const trap = new Proxy({}, { get() { throw new Error("session.auth was read"); } });
@@ -181,14 +181,14 @@ describe("asSelf", () => {
     expect(result.headers.authorization).toMatch(/^Bearer app-token-1-for-/);
   });
 
-  it("row 10: invalid_target is acquisition_failed", async () => {
+  it("invalid_target is acquisition_failed", async () => {
     const client = fakeZoneClient({ failResources: { [CALENDAR]: new Error("invalid_target") } });
     const error = await failure(asSelf({ resource: CALENDAR, zoneUrl: ZONE, client })(session(null)));
     expect(error.reason).toBe(FailureReason.ACQUISITION_FAILED);
     expect(error.message).toContain("invalid_target");
   });
 
-  it("row 11: a SecretRef is read at call time, never at import", async () => {
+  it("a SecretRef is read at call time, never at import", async () => {
     const name = "KEYCARD_TEST_SECRET_ROW11";
     delete process.env[name];
     const client = fakeZoneClient();
@@ -207,13 +207,13 @@ describe("asSelf", () => {
     }
   });
 
-  it("row 12: the shorthand builds a ClientSecret and sends no assertion", async () => {
+  it("the shorthand builds a ClientSecret and sends no assertion", async () => {
     const client = fakeZoneClient();
     await asSelf({ resource: CALENDAR, zoneUrl: ZONE, client, clientId: "app-1", clientSecret: "s" })(session(null));
     expect(client.calls.clientCredentials[0]).toEqual({ resource: CALENDAR });
   });
 
-  it("row 14: an assertion credential reaches the grant and the exchange", async () => {
+  it("an assertion credential reaches the grant and the exchange", async () => {
     const client = fakeZoneClient();
     await asSelf({ resource: CALENDAR, zoneUrl: ZONE, client, applicationCredential: new AssertionCredential() })(session(null));
     expect(client.calls.clientCredentials[0]).toMatchObject({
@@ -226,7 +226,7 @@ describe("asSelf", () => {
     expect(client.calls.exchanges[0]).toMatchObject({ clientAssertion: "assertion-jwt" });
   });
 
-  it("row 13: configuration errors at definition time", () => {
+  it("configuration errors at definition time", () => {
     expect(() => asSelf({ resource: CALENDAR, zoneUrl: ZONE, clientId: "a", clientSecret: "b", applicationCredential: new AssertionCredential() })).toThrow(AuthProviderConfigurationError);
     expect(() => asSelf({ resource: CALENDAR, zoneUrl: ZONE, clientId: "a" })).toThrow(AuthProviderConfigurationError);
     expect(() => asSelf({ resource: CALENDAR, zoneUrl: ZONE, clientSecret: "b" })).toThrow(AuthProviderConfigurationError);
@@ -236,7 +236,7 @@ describe("asSelf", () => {
 });
 
 describe("onBehalfOf", () => {
-  it("row 27: exchanges the retained token once and returns it", async () => {
+  it("exchanges the retained token once and returns it", async () => {
     const client = fakeZoneClient({ expiresIn: 3600 });
     const token = validJwt();
     const auth = onBehalfOf({ resource: CALENDAR, zoneUrl: ZONE, client, subjectTokens: storeWith(token), requestScopes: "calendar.read" });
@@ -248,7 +248,7 @@ describe("onBehalfOf", () => {
     expect(a.headers.authorization).toMatch(/^Bearer exchanged-token-1-for-/);
   });
 
-  it("rows 28 and 34: empty store and non-Keycard principals fail closed", async () => {
+  it("empty store and non-Keycard principals fail closed", async () => {
     const client = fakeZoneClient();
     const auth = onBehalfOf({ resource: CALENDAR, zoneUrl: ZONE, client, subjectTokens: memorySubjectTokenStore() });
     expect((await failure(auth(session(keycardPrincipal())))).reason).toBe(FailureReason.SUBJECT_TOKEN_UNAVAILABLE);
@@ -258,7 +258,7 @@ describe("onBehalfOf", () => {
     expect(client.calls.clientCredentials).toHaveLength(0);
   });
 
-  it("row 34: a session with no Keycard principal fails before the store is read", async () => {
+  it("a session with no Keycard principal fails before the store is read", async () => {
     const reads: string[] = [];
     const store = memorySubjectTokenStore();
     const spy = { ...store, get: (key: string) => { reads.push(key); return store.get(key); } };
@@ -268,7 +268,7 @@ describe("onBehalfOf", () => {
     expect(reads).toEqual([]);
   });
 
-  it("rows 29 and 30: an expired JWT is not sent; opaque tokens proceed", async () => {
+  it("an expired JWT is not sent; opaque tokens proceed", async () => {
     const client = fakeZoneClient();
     const expired = onBehalfOf({ resource: CALENDAR, zoneUrl: ZONE, client, subjectTokens: storeWith(expiredJwt()) });
     expect((await failure(expired(session(keycardPrincipal())))).reason).toBe(FailureReason.SUBJECT_TOKEN_EXPIRED);
@@ -280,7 +280,7 @@ describe("onBehalfOf", () => {
     expect(client.calls.exchanges.map((e) => e.subjectToken)).toEqual(["opaque-token", unsignedJwt({ sub: "user-1" })]);
   });
 
-  it("row 31: each principal exchanges its own token", async () => {
+  it("each principal exchanges its own token", async () => {
     const client = fakeZoneClient({ expiresIn: 3600 });
     const store = memorySubjectTokenStore();
     const t1 = validJwt(3600, { sub: "user-1" });
@@ -294,7 +294,7 @@ describe("onBehalfOf", () => {
     expect(a.headers.authorization).not.toEqual(b.headers.authorization);
   });
 
-  it("row 32: the memory store prunes expired tokens on the next write", async () => {
+  it("the memory store prunes expired tokens on the next write", async () => {
     const store = memorySubjectTokenStore();
     store.set(`${ZONE}|user-1`, expiredJwt());
     store.set(`${ZONE}|user-2`, validJwt(3600, { sub: "user-2" }));
@@ -343,7 +343,7 @@ describe("onBehalfOf", () => {
     });
   });
 
-  it("row 21: a provider with client and no zoneUrl fails closed instead of skipping the zone check", async () => {
+  it("a provider with client and no zoneUrl fails closed instead of skipping the zone check", async () => {
     const client = fakeZoneClient();
     const obo = onBehalfOf({ resource: CALENDAR, client, subjectTokens: storeWith(validJwt()) });
     expect((await failure(obo(session(keycardPrincipal())))).reason).toBe(FailureReason.PRINCIPAL_REQUIRED);
@@ -357,7 +357,7 @@ describe("onBehalfOf", () => {
     expect(client.calls.impersonations).toEqual([{ userIdentifier: "user-9", resource: CALENDAR }]);
   });
 
-  it("row 41: a token placed on session.auth.attributes is ignored; only the store is read", async () => {
+  it("a token placed on session.auth.attributes is ignored; only the store is read", async () => {
     const client = fakeZoneClient();
     const planted = validJwt();
     const auth = onBehalfOf({ resource: CALENDAR, zoneUrl: ZONE, client, subjectTokens: memorySubjectTokenStore() });
@@ -370,7 +370,7 @@ describe("onBehalfOf", () => {
 });
 
 describe("headersFor", () => {
-  it("rows 19 and 20: shares the provider's cache and fails the same way", async () => {
+  it("shares the provider's cache and fails the same way", async () => {
     const client = fakeZoneClient({ expiresIn: 3600 });
     const auth = impersonate({ resource: CALENDAR, zoneUrl: ZONE, client });
     const fromTurn = await auth(session(keycardPrincipal()));
@@ -456,7 +456,7 @@ describe("cursorWorkloadIdentity", () => {
     restoreFetch = undefined;
   });
 
-  it("row 42: each connection factory uses WorkloadIdentity with default and overridden audience and no Basic auth", async () => {
+  it("each connection factory uses WorkloadIdentity with default and overridden audience and no Basic auth", async () => {
     const zone = stubZoneFetch();
     restoreFetch = zone.restore;
 
@@ -546,7 +546,7 @@ describe("cursorWorkloadIdentity", () => {
     expect(zone.requests[4]!.body.get("subject_token")).toBe(callerToken);
   });
 
-  it("row 43: invalid cursorWorkloadIdentity configurations fail at definition time without calling the helper", () => {
+  it("invalid cursorWorkloadIdentity configurations fail at definition time without calling the helper", () => {
     const getOidcToken = jest.fn(async () => ({
       token: "unused",
       expiresAt: new Date(Date.now() + 300_000),
@@ -606,7 +606,7 @@ describe("cursorWorkloadIdentity", () => {
     expect(getOidcToken).not.toHaveBeenCalled();
   });
 
-  it("row 44: missing helper or undeclared audience surfaces WorkloadIdentityConfigurationError with no zone request", async () => {
+  it("missing helper or undeclared audience surfaces WorkloadIdentityConfigurationError with no zone request", async () => {
     const zone = stubZoneFetch();
     restoreFetch = zone.restore;
 
@@ -683,7 +683,7 @@ describe("cursorWorkloadIdentity", () => {
     expect(zone.allUrls).toEqual([]);
   });
 
-  it("row 45: self-hosted credentials do not load or call Cursor's OIDC helper", async () => {
+  it("self-hosted credentials do not load or call Cursor's OIDC helper", async () => {
     const zone = stubZoneFetch();
     restoreFetch = zone.restore;
 

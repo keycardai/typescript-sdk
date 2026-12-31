@@ -31,7 +31,7 @@ it("rejects an unsupported algorithm at setup", () => {
   expect(() => createKeycardMiddleware(options).requireBearerAuth()).toThrow(ConfigurationError);
 });
 
-vectorIt.each(native ? [true, false] : [false])("rows 6 and shared 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
+vectorIt.each(native ? [true, false] : [false])("verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
   const token = `${key.header}.${payload}.${key.signature}`;
   const options = optIn ? { algorithms: ["ML-DSA-65"] } : {};
@@ -54,7 +54,7 @@ vectorIt.each(native ? [true, false] : [false])("rows 6 and shared 26: verifies 
   }
 });
 
-it("rows 7 and shared 27: rejects a supplied verifier with an allowlist at construction", () => {
+it("rejects a supplied verifier with an allowlist at construction", () => {
   const verifier = new TokenVerifier({ issuer: "https://issuer.example", audience: "https://resource.example" });
   const options = { verifier, algorithms: [] } as unknown as BearerAuthOptions;
   expect(() => requireBearerAuth(options)).toThrow(ConfigurationError);

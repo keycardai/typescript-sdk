@@ -90,7 +90,7 @@ function interruptibleRun(
 }
 
 describe("sign-in interrupts", () => {
-  it.each([true, false, undefined])("rows 69, 70: opt-in background payload (background=%s)", async (background) => {
+  it.each([true, false, undefined])("opt-in background payload (background=%s)", async (background) => {
     const options = {
       client: recordingZoneClient(),
       signInUrl: SIGN_IN,
@@ -110,7 +110,7 @@ describe("sign-in interrupts", () => {
     }
   });
 
-  it("row 71: background does not alter error or consent routing", async () => {
+  it("background does not alter error or consent routing", async () => {
     const withoutSignIn = await interruptibleRun({
       client: recordingZoneClient(),
       background: true,
@@ -129,7 +129,7 @@ describe("sign-in interrupts", () => {
     expect(consent.handled).toBe(0);
   });
 
-  it("row 72: a follow-up call without the earlier identity requests background sign-in", async () => {
+  it("a follow-up call without the earlier identity requests background sign-in", async () => {
     let signedIn: KeycardIdentity | null = Access.onBehalfOf("caller-token");
     const run = await interruptibleRun({
       client: recordingZoneClient(),

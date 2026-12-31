@@ -78,7 +78,7 @@ describe('printed forms leave out secrets', () => {
 
   it.each<{ name: string; build: () => Promise<Built>; secrets: (v: Built) => string[]; want: (v: Built) => string }>([
     {
-      name: 'row 9: ClientSecret client authentication',
+      name: 'ClientSecret client authentication',
       build: () => new ClientSecret('client-id', 'client-secret').clientAuthentication(ISSUER, DEVICE_ENDPOINT),
       secrets: (v) => [v.headers.Authorization, 'client-secret'],
       want: () => "ClientAuthentication { headers: [ 'Authorization' ], form: [] }",
@@ -98,7 +98,7 @@ describe('printed forms leave out secrets', () => {
       want: () => "ClientAuthentication { headers: [], form: [ 'client_assertion', 'client_assertion_type', 'client_id' ] }",
     },
     {
-      name: 'row 38: DeviceAuthorization',
+      name: 'DeviceAuthorization',
       build: () => {
         respondWith({
           device_code: 'device-code',
@@ -121,7 +121,7 @@ describe('printed forms leave out secrets', () => {
         "verificationUriComplete: 'https://zone.example.com/device?user_code=WDJB-MJHT' }",
     },
     {
-      name: 'row 27: TokenResponse',
+      name: 'TokenResponse',
       build: async () =>
         deserializeTokenResponse({
           access_token: 'access-token',
@@ -170,7 +170,7 @@ describe('printed forms leave out secrets', () => {
         "clientAssertionType: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', clientId: 'client-id' }",
     },
     {
-      name: 'row 27: TokenExchangeRequest with an actor token',
+      name: 'TokenExchangeRequest with an actor token',
       build: async () =>
         omitTokenExchangeSecrets({
           subjectToken: 'subject-token',
@@ -230,7 +230,7 @@ describe('printed forms leave out secrets', () => {
     }
   });
 
-  it('rows 27 and 38: JSON keeps every field, so persisted values can be used again', async () => {
+  it('JSON keeps every field, so persisted values can be used again', async () => {
     respondWith({ device_code: 'device-code', user_code: 'U', verification_uri: `${ISSUER}/device`, expires_in: 600 });
     const device = await requestDeviceAuthorization(ISSUER, { clientId: 'public-client', metadata: METADATA });
     const token = deserializeTokenResponse({ access_token: 'access-token', refresh_token: 'refresh-token' });

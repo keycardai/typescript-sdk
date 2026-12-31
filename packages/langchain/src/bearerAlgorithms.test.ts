@@ -45,7 +45,7 @@ it("rejects an unsupported algorithm at setup", () => {
   })).toThrow(ConfigurationError);
 });
 
-vectorIt.each(native ? [true, false] : [false])("row 73: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
+vectorIt.each(native ? [true, false] : [false])("verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
   const token = `${key.header}.${payload}.${key.signature}`;
   const options = optIn ? { algorithms: ["ML-DSA-65"] } : {};
@@ -62,7 +62,7 @@ vectorIt.each(native ? [true, false] : [false])("row 73: verifies ML-DSA only wi
   else await expect(hook(request)).rejects.toMatchObject({ status: 401 });
 });
 
-it("row 74: rejects a custom verify hook with an allowlist at construction", () => {
+it("rejects a custom verify hook with an allowlist at construction", () => {
   expect(() => zoneAuthenticator({
     zoneUrl: "https://issuer.example",
     resource: "https://resource.example",

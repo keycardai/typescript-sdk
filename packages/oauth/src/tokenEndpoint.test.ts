@@ -57,14 +57,12 @@ const status = (code: number) => () => jsonResponse({ error: 'nope' }, code);
 
 interface Path {
   name: string;
-  row: number;
   make(options?: { discoveryTtlMs?: number; negativeTtlMs?: number }): { call(): Promise<unknown> };
 }
 
 const paths: Path[] = [
   {
     name: 'TokenExchangeClient.exchangeToken',
-    row: 8,
     make(options) {
       const client = new TokenExchangeClient(ISSUER, { clientId: 'app', clientSecret: 'shh', ...options });
       return { call: () => client.exchangeToken({ subjectToken: 'subject', resource: 'https://api.example.com' }) };
@@ -72,7 +70,6 @@ const paths: Path[] = [
   },
   {
     name: 'ClientCredentialsClient.requestToken',
-    row: 7,
     make(options) {
       const client = new ClientCredentialsClient(ISSUER, { clientId: 'app', clientSecret: 'shh', ...options });
       return { call: () => client.requestToken({ resource: 'https://api.example.com' }) };
@@ -90,7 +87,7 @@ async function rejection(promise: Promise<unknown>): Promise<TokenEndpointDiscov
   throw new Error('expected the call to reject');
 }
 
-describe.each(paths)('token endpoint discovery via $name', ({ make, row }) => {
+describe.each(paths)('token endpoint discovery via $name', ({ make }) => {
   let originalFetch: typeof fetch;
 
   beforeEach(() => {
@@ -104,7 +101,7 @@ describe.each(paths)('token endpoint discovery via $name', ({ make, row }) => {
     jest.useRealTimers();
   });
 
-  it(`row ${row}: a network error paces the next discovery request`, async () => {
+  it('a network error paces the next discovery request', async () => {
     const fetch = installFetch([networkError, ok]);
     const { call } = make();
 
@@ -119,7 +116,7 @@ describe.each(paths)('token endpoint discovery via $name', ({ make, row }) => {
     expect(fetch.metadataCalls()).toBe(2);
   });
 
-  it.each([500, 503, 429])('base row 3: HTTP %i is transient; headerless 429 is not paced', async (code) => {
+  it.each([500, 503, 429])('HTTP %i is transient; headerless 429 is not paced', async (code) => {
     const fetch = installFetch([status(code), ok]);
     const { call } = make();
 
@@ -161,7 +158,7 @@ describe.each(paths)('token endpoint discovery via $name', ({ make, row }) => {
     expect(fetch.metadataCalls()).toBe(1);
   });
 
-  it('base row 5: metadata without token_endpoint is deterministic and expires by negativeTtl', async () => {
+  it('metadata without token_endpoint is deterministic and expires by negativeTtl', async () => {
     const fetch = installFetch([() => metadataResponse({ token_endpoint: undefined }), ok]);
     const { call } = make();
 
@@ -244,7 +241,7 @@ describe.each(paths)('token endpoint discovery via $name', ({ make, row }) => {
     expect(fetch.metadataCalls()).toBe(2);
   });
 
-  it.each([429, 503])('base row 2: honors and caps Retry-After on HTTP %i', async (code) => {
+  it.each([429, 503])('honors and caps Retry-After on HTTP %i', async (code) => {
     for (const seconds of [5, 120]) {
       for (const format of ['seconds', 'imf', 'rfc850', 'asctime', 'asctimeZeroPadded'] as const) {
         const date = new Date(Date.now() + seconds * 1000);
@@ -269,7 +266,7 @@ describe.each(paths)('token endpoint discovery via $name', ({ make, row }) => {
     }
   });
 
-  it('base rows 3 and 4: caps exponential delays and resets on success', async () => {
+  it('caps exponential delays and resets on success', async () => {
     const fetch = installFetch([...Array<() => Promise<Response>>(7).fill(networkError), ok, networkError, ok]);
     const { call } = make({ discoveryTtlMs: 5000 });
     for (const [index, nominal] of [1000, 2000, 4000, 8000, 16000, 32000, 64000].entries()) {
@@ -287,7 +284,7 @@ describe.each(paths)('token endpoint discovery via $name', ({ make, row }) => {
     await expect(call()).resolves.toBeDefined();
   });
 
-  it('authorization server discovery row 11: standalone discovery does not reuse cached failures', async () => {
+  it('standalone discovery does not reuse cached failures', async () => {
     const fetch = installFetch([() => new Response('', { status: 503, headers: { 'Retry-After': '5' } }), ok]);
     const { call } = make();
     const error = await rejection(call());

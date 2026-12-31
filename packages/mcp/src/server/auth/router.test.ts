@@ -11,7 +11,7 @@ describe('MCP Auth Metadata Router', () => {
   };
 
   describe('Router creation', () => {
-    it('base row 12: the proxy rejects a non-loopback HTTP issuer', () => {
+    it('the proxy rejects a non-loopback HTTP issuer', () => {
       const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
       try {
         expect(() => mcpAuthMetadataRouter({
@@ -23,7 +23,7 @@ describe('MCP Auth Metadata Router', () => {
       }
     });
 
-    it('base row 12b: the proxy fetches AS metadata from loopback HTTP', async () => {
+    it('the proxy fetches AS metadata from loopback HTTP', async () => {
       const issuer = 'http://localhost:8080';
       const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ issuer }));
       try {
@@ -52,7 +52,7 @@ describe('MCP Auth Metadata Router', () => {
     });
   });
 
-  it('metadata rows 7, 9a, 4a, 4b and integration 2: uses the configured resource and matching zone issuer', async () => {
+  it('uses the configured resource and matching zone issuer', async () => {
     const app = express();
     app.use(mcpAuthMetadataRouter({
       oauthMetadata: { issuer: 'https://keycard.cloud' },
@@ -129,7 +129,7 @@ describe('MCP Auth Metadata Router', () => {
       .expect(200).expect({ resource: b, authorization_servers: ['https://b.keycard.cloud'] });
   });
 
-  it('metadata rows 8a, 8b and 9c: standalone validates explicit modes and publishes one shared document', async () => {
+  it('standalone validates explicit modes and publishes one shared document', async () => {
     const oauthMetadata = { issuer: 'https://keycard.cloud' };
     expect(() => mcpAuthMetadataRouter({ oauthMetadata, multiResource: true, allowAnyAudience: true })).toThrow();
     const app = express();

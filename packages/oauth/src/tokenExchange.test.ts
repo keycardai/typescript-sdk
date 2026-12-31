@@ -69,9 +69,9 @@ describe('TokenExchangeClient', () => {
   });
 
   it.each([
-    ['6a', 'custom_denial'],
-    ['6b', undefined],
-  ])('row %s: preserves the optional denial reason and separate description', async (_row, reason) => {
+    ['with a reason', 'custom_denial'],
+    ['without a reason', undefined],
+  ])('%s: preserves the optional denial reason and separate description', async (_name, reason) => {
     const payload = { error: 'access_denied', error_description: 'Denied', reason };
     fetchMock.mockImplementation(async (input: FetchInput) =>
       input === TOKEN_ENDPOINT ? Response.json(payload, { status: 400 }) : mockMetadataResponse(),
@@ -85,13 +85,13 @@ describe('TokenExchangeClient', () => {
 
   const PASSWORD_METHOD = { username: { in: 'header', name: 'X-User' }, password: { in: 'query', name: 'pw' } };
   it.each([
-    ['28', { token_type: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } },
+    ['Keycard-API-Key', { token_type: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } },
       { tokenType: 'Keycard-API-Key', method: { in: 'header', name: 'X-API-Key' } }],
-    ['29', { token_type: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD },
+    ['Keycard-Password', { token_type: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD },
       { tokenType: 'Keycard-Password', username: 'user', method: PASSWORD_METHOD }],
-    ['30', { token_type: 'Basic', user_id: 'svc' }, { tokenType: 'Basic', userId: 'svc' }],
-    ['31', { token_type: 'MAC' }, { tokenType: 'MAC' }],
-  ])('row %s: keeps token_type, user_id, username and method as received', async (_row, members, expected) => {
+    ['Basic', { token_type: 'Basic', user_id: 'svc' }, { tokenType: 'Basic', userId: 'svc' }],
+    ['MAC', { token_type: 'MAC' }, { tokenType: 'MAC' }],
+  ])('%s: keeps token_type, user_id, username and method as received', async (_name, members, expected) => {
     fetchMock.mockImplementation(async (input: FetchInput) =>
       input === TOKEN_ENDPOINT ? Response.json({ access_token: 'k', ...members }) : mockMetadataResponse(),
     );
@@ -107,7 +107,7 @@ describe('TokenExchangeClient', () => {
     expect({ ...token }).toStrictEqual({ accessToken: 'k', tokenType: 'Bearer' });
   });
 
-  it.each([7, true, {}, ['Bearer']])('row 31a: rejects a token_type of %j that is not a string', async (tokenType) => {
+  it.each([7, true, {}, ['Bearer']])('rejects a token_type of %j that is not a string', async (tokenType) => {
     fetchMock.mockImplementation(async (input: FetchInput) =>
       input === TOKEN_ENDPOINT ? Response.json({ access_token: 'k', token_type: tokenType }) : mockMetadataResponse(),
     );
@@ -118,7 +118,7 @@ describe('TokenExchangeClient', () => {
   it.each([
     ['static credentials', { clientId: 'configured', clientSecret: 'secret' }],
     ['ClientSecret', { credential: new ClientSecret('configured', 'secret') }],
-  ] as const)('row 4f: rejects a request clientId with %s before discovery', async (_name, options) => {
+  ] as const)('rejects a request clientId with %s before discovery', async (_name, options) => {
     const actor = jest.fn(() => 'actor-jwt');
     const client = new TokenExchangeClient(ISSUER, { ...options, actor });
 
@@ -128,7 +128,7 @@ describe('TokenExchangeClient', () => {
     expect(actor).not.toHaveBeenCalled();
   });
 
-  it('row 4f: resolves the client issuer for a multi-zone ClientSecret without a per-call issuer', async () => {
+  it('resolves the client issuer for a multi-zone ClientSecret without a per-call issuer', async () => {
     const credential = new ClientSecret({
       [ISSUER]: ['configured', 'secret'],
       'https://zone-b.keycard.cloud': ['id-b', 'sec-b'],
@@ -141,7 +141,7 @@ describe('TokenExchangeClient', () => {
   });
 
   it.each([undefined, 'request-id'])(
-    'row 4g: an explicit assertion suppresses Basic with clientId %s',
+    'an explicit assertion suppresses Basic with clientId %s',
     async (clientId) => {
       const assertionType = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
       const credential = new ClientSecret('configured', 'secret');
@@ -234,7 +234,7 @@ describe('TokenExchangeClient', () => {
     expect(headers['Authorization']).toBe(`Basic ${btoa('id-a:sec-a')}`);
   });
 
-  it('row 3: exchangeToken uses the client issuer for multi-zone Basic auth by default', async () => {
+  it('exchangeToken uses the client issuer for multi-zone Basic auth by default', async () => {
     const credential = new ClientSecret({
       [ISSUER]: ['default-id', 'default-secret'],
       'https://other.example.com': ['other-id', 'other-secret'],
@@ -374,7 +374,7 @@ describe('TokenExchangeClient', () => {
     expect(params.has('actor_token_type')).toBe(false);
   });
 
-  it('row 4b: exchangeToken sends credential authentication and keeps caller fields', async () => {
+  it('exchangeToken sends credential authentication and keeps caller fields', async () => {
     const credential = new WorkloadIdentity(async () => 'workload-oidc-jwt', { clientId: 'acr_123' });
     const client = new TokenExchangeClient(ISSUER, { credential });
 
@@ -404,7 +404,7 @@ describe('TokenExchangeClient', () => {
   it.each([
     ['credential-client', 'https://zone-b.keycard.cloud'],
     [undefined, undefined],
-  ])('row 4e: exchangeToken uses only the prepared client ID (%s)', async (preparedId, issuer) => {
+  ])('exchangeToken uses only the prepared client ID (%s)', async (preparedId, issuer) => {
     const prepare = jest.fn(
       async (_subjectToken: string, _resource: string): Promise<TokenExchangeRequest> => ({
         subjectToken: 'credential-subject',
@@ -441,7 +441,7 @@ describe('TokenExchangeClient', () => {
     expect(params.get('resource')).toBe('https://api.example.com');
   });
 
-  it('row 4c: exchangeToken sends caller authentication without preparing', async () => {
+  it('exchangeToken sends caller authentication without preparing', async () => {
     const prepare = jest.fn(async (): Promise<TokenExchangeRequest> => {
       throw new Error('prepareTokenExchangeRequest should not be called');
     });
@@ -464,7 +464,7 @@ describe('TokenExchangeClient', () => {
     expect(((tokenCall![1] as RequestInit).headers as Record<string, string>)['Authorization']).toBeUndefined();
   });
 
-  it('row 3: exchangeToken with a ClientSecret sends Basic auth and no assertion or client_id', async () => {
+  it('exchangeToken with a ClientSecret sends Basic auth and no assertion or client_id', async () => {
     const prepare = jest.fn(async (): Promise<TokenExchangeRequest> => {
       throw new Error('prepareTokenExchangeRequest should not be called');
     });
@@ -486,7 +486,7 @@ describe('TokenExchangeClient', () => {
     expect(params.has('client_id')).toBe(false);
   });
 
-  it('row 4d: exchangeToken sends no token POST when the WorkloadIdentity token source fails', async () => {
+  it('exchangeToken sends no token POST when the WorkloadIdentity token source fails', async () => {
     const credential = new WorkloadIdentity(async () => {
       throw new Error('metadata down');
     });
@@ -513,7 +513,7 @@ describe('TokenExchangeClient', () => {
     },
   );
 
-  it('row 23: reads the current actor JWT once per exchange', async () => {
+  it('reads the current actor JWT once per exchange', async () => {
     const actor = {
       identityToken: jest.fn(async () => 'rotated-jwt').mockResolvedValueOnce('first-jwt'),
     };
@@ -532,7 +532,7 @@ describe('TokenExchangeClient', () => {
     expect(request).toEqual({ subjectToken: 'subject' });
   });
 
-  it('row 24: uses explicit actor fields without calling the source', async () => {
+  it('uses explicit actor fields without calling the source', async () => {
     const actor = jest.fn(() => 'source-jwt');
     const client = new TokenExchangeClient(ISSUER, { actor });
     const actorTokenType = 'urn:ietf:params:oauth:token-type:access_token';
@@ -549,7 +549,7 @@ describe('TokenExchangeClient', () => {
     expect(actor).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['', null])('row 24: uses the source when the request actor token is %j', async (actorToken) => {
+  it.each(['', null])('uses the source when the request actor token is %j', async (actorToken) => {
     const actor = jest.fn(() => 'source-jwt');
     const client = new TokenExchangeClient(ISSUER, { actor });
 
@@ -565,7 +565,7 @@ describe('TokenExchangeClient', () => {
     expect(actor).toHaveBeenCalledTimes(1);
   });
 
-  it('row 25: omits actor fields and skips the source on impersonation', async () => {
+  it('omits actor fields and skips the source on impersonation', async () => {
     const actor = jest.fn(async () => 'source-jwt');
     const client = new TokenExchangeClient(ISSUER, { actor, clientId: 'app', clientSecret: 'secret' });
 
@@ -584,7 +584,7 @@ describe('TokenExchangeClient', () => {
   it.each([
     ['configuration error', new WorkloadIdentityConfigurationError('source misconfigured')],
     ['runtime error', new WorkloadIdentityRuntimeError('source failed')],
-  ])('row 26: passes the typed %s through without sending a request', async (_label, cause) => {
+  ])('passes the typed %s through without sending a request', async (_label, cause) => {
     const actor = { identityToken: jest.fn(async () => { throw cause; }) };
     const client = new TokenExchangeClient(ISSUER, { actor });
 
@@ -598,7 +598,7 @@ describe('TokenExchangeClient', () => {
     ['429', new HTTPError('source rate limited', 429), false],
     ['5xx', new HTTPError('source unavailable', 503), false],
     ['connection error', Object.assign(new Error('source unreachable'), { code: 'ECONNREFUSED' }), false],
-  ])('row 26: wraps a custom source %s without sending a request', async (_label, cause, retryable) => {
+  ])('wraps a custom source %s without sending a request', async (_label, cause, retryable) => {
     const actor = () => { throw cause; };
     const client = new TokenExchangeClient(ISSUER, { actor });
 

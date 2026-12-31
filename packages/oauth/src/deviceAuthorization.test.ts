@@ -231,7 +231,7 @@ describe('device authorization grant', () => {
       { scopes: ['openid'], expected: ['openid'] },
       { scopes: [], expected: [] },
       { expected: [] },
-    ])('row 39: sends offline_access only when listed ($scopes)', async ({ scopes, expected }) => {
+    ])('sends offline_access only when listed ($scopes)', async ({ scopes, expected }) => {
       const calls = mockFetch({ device: json(200, DEVICE_RESPONSE) });
 
       await requestDeviceAuthorization(ISSUER, {
@@ -459,7 +459,7 @@ describe('device authorization grant', () => {
     ];
 
     // fetch throws TypeError for these URLs. That must not be reported as a retryable network error.
-    it.each(endpointCases)('row 30: $op with $field $endpoint', async ({ run, field }) => {
+    it.each(endpointCases)('$op with $field $endpoint', async ({ run, field }) => {
       const calls = mockFetch({});
 
       const error = await run({}).catch((e) => e);
@@ -474,7 +474,7 @@ describe('device authorization grant', () => {
     it.each([
       { name: 'pollDeviceToken', run: pollDeviceToken },
       { name: 'waitForDeviceToken', run: waitForDeviceToken },
-    ])('row 30: $name with no token_endpoint sends nothing', async ({ run }) => {
+    ])('$name with no token_endpoint sends nothing', async ({ run }) => {
       const calls = mockFetch({});
       await expect(run(ISSUER, {
         clientId: 'c', authorization: authorization(), metadata: { issuer: ISSUER, device_authorization_endpoint: DEVICE_ENDPOINT },
@@ -553,7 +553,7 @@ describe('device authorization grant', () => {
     ]);
 
     it.each(matches)(
-      'row 35: $op.name with issuer $issuer and metadata issuer $metadataIssuer authenticates with the explicit issuer unchanged',
+      '$op.name with issuer $issuer and metadata issuer $metadataIssuer authenticates with the explicit issuer unchanged',
       async ({ op, issuer, metadataIssuer }) => {
         const credential = fakeCredential();
         const calls = mockFetch(op.routes);
@@ -565,7 +565,7 @@ describe('device authorization grant', () => {
       },
     );
 
-    it.each(operations)('row 35: $op.name with metadata for another zone is a configuration error', async (op) => {
+    it.each(operations)('$op.name with metadata for another zone is a configuration error', async (op) => {
       const credential = fakeCredential();
       const calls = mockFetch(op.routes);
 
@@ -670,7 +670,7 @@ describe('device authorization grant', () => {
       { name: 'offline scope with a refresh token', scope: 'openid offline_access', refreshToken: 'refresh-1', expected: ['openid', 'offline_access'] },
       { name: 'foreground scope with a refresh token', scope: 'openid', refreshToken: 'refresh-1', expected: ['openid'] },
       { name: 'offline scope without a refresh token', scope: 'openid offline_access', refreshToken: undefined, expected: ['openid', 'offline_access'] },
-    ])('row 40: polling reports $name', async ({ scope, refreshToken, expected }) => {
+    ])('polling reports $name', async ({ scope, refreshToken, expected }) => {
       mockFetch({ polls: [json(200, { ...TOKEN_BODY, scope, refresh_token: refreshToken })] });
 
       const result = await pollDeviceToken(ISSUER, { clientId: 'c', authorization: authorization(), metadata: METADATA });
@@ -679,7 +679,7 @@ describe('device authorization grant', () => {
       expect(result.scope).toEqual(expected);
     });
 
-    it('row 41: refreshing a device grant leaves omitted scope unset', async () => {
+    it('refreshing a device grant leaves omitted scope unset', async () => {
       const calls = mockFetch({
         polls: [token, json(200, { access_token: 'renewed', refresh_token: 'rotated' })],
       });
@@ -841,7 +841,7 @@ describe('device authorization grant', () => {
     });
 
     // The loop stops on every OAuth error except authorization_pending and slow_down.
-    // `retryable` follows the base spec's permanent-code table, plus invalid_grant on this grant.
+    // Permanent OAuth errors and invalid_grant are not retryable for this grant.
     it.each([
       { code: 'access_denied', retryable: false },
       { code: 'expired_token', retryable: false },
@@ -861,7 +861,7 @@ describe('device authorization grant', () => {
     });
 
     it.each(['authorization_pending', 'slow_down'])(
-      'base row 12c: stops after one poll on HTTP 302 with %s body without reading the body or following the redirect',
+      'stops after one poll on HTTP 302 with %s body without reading the body or following the redirect',
       async (code) => {
         const clock = new FakeClock();
         let bodyRead = false;
@@ -919,7 +919,7 @@ describe('device authorization grant', () => {
       expect(clock.waits).toEqual(waits);
     });
 
-    it('row 11a: stops before client authentication or polling if the code expires during the wait', async () => {
+    it('stops before client authentication or polling if the code expires during the wait', async () => {
       const clock = new FakeClock();
       clock.onSleep = () => { clock.time += 1000; };
       const credential = fakeCredential();
@@ -1213,7 +1213,7 @@ describe('device authorization grant', () => {
       rmSync(storageDir, { recursive: true, force: true });
     });
 
-    it.each(['poll', 'wait'])('row 22: binds a WebIdentity for request and %s', async (method) => {
+    it.each(['poll', 'wait'])('binds a WebIdentity for request and %s', async (method) => {
       const credential = new WebIdentity({ clientId: 'device-client', storageDir, serverName: 'device' });
       const clock = new FakeClock();
       const calls = mockFetch({ device: json(200, DEVICE_RESPONSE), polls: [pending, token] });

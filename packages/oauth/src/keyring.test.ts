@@ -67,7 +67,7 @@ afterAll(() => {
 describe('JWKSOAuthKeyring', () => {
 
   describe('caching', () => {
-    it('row 2: caches keys between consecutive lookups for the same issuer, kid and alg', async () => {
+    it('caches keys between consecutive lookups for the same issuer, kid and alg', async () => {
       setupMocks();
       const keyring = new JWKSOAuthKeyring();
 
@@ -164,7 +164,7 @@ describe('JWKSOAuthKeyring', () => {
   });
 
   describe('concurrency', () => {
-    it('row 9: deduplicates concurrent requests for the same issuer, kid and alg', async () => {
+    it('deduplicates concurrent requests for the same issuer, kid and alg', async () => {
       setupMocks();
       const keyring = new JWKSOAuthKeyring();
 
@@ -242,7 +242,7 @@ describe('JWKSOAuthKeyring', () => {
       );
     });
 
-    it('row 10: defers a later key-set fetch after a network failure', async () => {
+    it('defers a later key-set fetch after a network failure', async () => {
       mockFetchMetadata.mockResolvedValue({
         issuer: TEST_ISSUER,
         jwks_uri: TEST_JWKS_URI,
@@ -266,7 +266,7 @@ describe('JWKSOAuthKeyring', () => {
       }
     });
 
-    it('row 11: defers discovery after a network failure', async () => {
+    it('defers discovery after a network failure', async () => {
       const now = performance.now();
       const clock = jest.spyOn(performance, 'now').mockReturnValue(now);
       try {
@@ -283,7 +283,7 @@ describe('JWKSOAuthKeyring', () => {
       }
     });
 
-    it('row 20: caps Retry-After at 60 seconds and shares the failure across kids', async () => {
+    it('caps Retry-After at 60 seconds and shares the failure across kids', async () => {
       setupMocks();
       const now = performance.now();
       const clock = jest.spyOn(performance, 'now').mockReturnValue(now);
@@ -302,7 +302,7 @@ describe('JWKSOAuthKeyring', () => {
       }
     });
 
-    it('row 10: a malformed JWKS is a non-retryable typed error', async () => {
+    it('a malformed JWKS is a non-retryable typed error', async () => {
       setupMocks();
       mockFetch.mockResolvedValueOnce(new Response('{"keys":42}'));
       const keyring = new JWKSOAuthKeyring();
@@ -311,7 +311,7 @@ describe('JWKSOAuthKeyring', () => {
       await expect(keyring.key(TEST_ISSUER, TEST_KID)).resolves.toBeDefined();
     });
 
-    it.each(['invalidate', 'clear'])('row 11: %s ignores a pending discovery failure', async (operation) => {
+    it.each(['invalidate', 'clear'])('%s ignores a pending discovery failure', async (operation) => {
       setupMocks();
       let reject!: (error: Error) => void;
       mockFetchMetadata.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
@@ -325,7 +325,7 @@ describe('JWKSOAuthKeyring', () => {
       expect(mockFetchMetadata).toHaveBeenCalledTimes(2);
     });
 
-    it('row 11: caps discovery cooldowns and evicts the oldest issuer', async () => {
+    it('caps discovery cooldowns and evicts the oldest issuer', async () => {
       jest.useFakeTimers();
       try {
         const keyring = new JWKSOAuthKeyring();
@@ -520,7 +520,7 @@ describe('JWKSOAuthKeyring', () => {
     });
   });
 
-  describe('key sets with entries the keyring cannot use (jwks-caching rows 21 to 23a)', () => {
+  describe('key sets with entries the keyring cannot use', () => {
     const AKP_KID = 'pq-key-1';
     const AKP_PUBLIC_JWK = { kty: 'AKP', alg: 'ML-DSA-44', kid: AKP_KID, use: 'sig', pub: 'A'.repeat(1750) };
 
@@ -531,7 +531,7 @@ describe('JWKSOAuthKeyring', () => {
       });
     }
 
-    it('row 21: an AKP key next to the RSA key does not fail the fetch', async () => {
+    it('an AKP key next to the RSA key does not fail the fetch', async () => {
       setupMocks();
       mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
       const keyring = new JWKSOAuthKeyring();
@@ -541,7 +541,7 @@ describe('JWKSOAuthKeyring', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
-    it('row 22: a kid that names the AKP key is key-not-found, not a fetch error', async () => {
+    it('a kid that names the AKP key is key-not-found, not a fetch error', async () => {
       setupMocks();
       mockFetch.mockResolvedValue(jwksResponse([RSA_PUBLIC_JWK, AKP_PUBLIC_JWK]));
       const keyring = new JWKSOAuthKeyring({ jwksRefetchCooldownMs: 0 });
@@ -576,7 +576,7 @@ describe('JWKSOAuthKeyring', () => {
       }
     });
 
-    it('row 23: unregistered, OKP and malformed entries are skipped', async () => {
+    it('unregistered, OKP and malformed entries are skipped', async () => {
       setupMocks();
       const entries = [
         { kty: 'XYZ', kid: 'xyz' },
@@ -599,7 +599,7 @@ describe('JWKSOAuthKeyring', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
-    it('row 23a: returns the RSA key when a preceding AKP entry shares its kid', async () => {
+    it('returns the RSA key when a preceding AKP entry shares its kid', async () => {
       setupMocks();
       const kid = 'k1';
       const rsa = { ...RSA_PUBLIC_JWK, kid };

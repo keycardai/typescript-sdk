@@ -45,7 +45,7 @@ describe("verifyBearerToken missing-audience warning", () => {
     expect(String(warn.mock.calls[0][0])).toMatch(/resource_identifier/);
   });
 
-  it("row 8e: rejects an empty audience list before authentication without warning", async () => {
+  it("rejects an empty audience list before authentication without warning", async () => {
     const verifyBearerToken = await freshVerifyBearerToken();
     await expect(verifyBearerToken(new Request("https://example.com/mcp"), {
       issuers: "https://auth.keycard.ai", audiences: [],
@@ -53,7 +53,7 @@ describe("verifyBearerToken missing-audience warning", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("rows 14 and 14a: warns once across legacy scalar and list audience calls", async () => {
+  it("warns once across legacy scalar and list audience calls", async () => {
     const verifyBearerToken = await freshVerifyBearerToken();
     await verifyBearerToken(makeRequest(), {
       issuers: "https://auth.keycard.ai",
@@ -67,7 +67,7 @@ describe("verifyBearerToken missing-audience warning", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("resource_identifier"));
   });
 
-  it("metadata row 8f: warns once across the stateless verification and metadata APIs", async () => {
+  it("warns once across the stateless verification and metadata APIs", async () => {
     const verifyBearerToken = await freshVerifyBearerToken();
     const { handleMetadataRequest } = await import("../metadata.js");
     const metadata = new Request("https://example.com/.well-known/oauth-protected-resource");

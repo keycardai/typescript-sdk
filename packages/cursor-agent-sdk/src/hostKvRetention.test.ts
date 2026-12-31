@@ -87,8 +87,8 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe("host-kv subject token retention (spec-version 5)", () => {
-  it("row 46: fresh instance exchanges KV-retained bearer before exp, isolated by session and subject", async () => {
+describe("host-kv subject token retention", () => {
+  it("fresh instance exchanges KV-retained bearer before exp, isolated by session and subject", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -148,7 +148,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(client2.calls.exchanges).toHaveLength(1);
   });
 
-  it("row 46a: provider learns host-kv from store; verifier rejects missing or mismatched store", async () => {
+  it("provider learns host-kv from store; verifier rejects missing or mismatched store", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -228,7 +228,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(client.calls.exchanges).toHaveLength(2);
   });
 
-  it("row 47: expired KV entry is deleted on read without exchange or cached headers; unverified/non-future exp is not written", async () => {
+  it("expired KV entry is deleted on read without exchange or cached headers; unverified/non-future exp is not written", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -304,7 +304,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(kv2.ops.filter((o) => o.op === "put")).toHaveLength(0);
   });
 
-  it("row 47a: interleaved read of expired KV entry with refresh deletes only old immutable key", async () => {
+  it("interleaved read of expired KV entry with refresh deletes only old immutable key", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -409,7 +409,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(freshClient.calls.exchanges[0]?.subjectToken).toBe(token2);
   });
 
-  it("row 47b: write prunes expired entries for same session and principal, leaving unexpired entries and other sessions untouched", async () => {
+  it("write prunes expired entries for same session and principal, leaving unexpired entries and other sessions untouched", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -478,7 +478,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(freshClient.calls.exchanges[0]?.subjectToken).toBe(token3);
   });
 
-  it("row 47c: list put registers new ID before bearer write; reference put occurs only after bearer write succeeds", async () => {
+  it("list put registers new ID before bearer write; reference put occurs only after bearer write succeeds", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -527,7 +527,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     }
   });
 
-  it("row 47d: overlapping refresh A fails bearer write after lost list race; fresh instance exchanges B and later write prunes A", async () => {
+  it("overlapping refresh A fails bearer write after lost list race; fresh instance exchanges B and later write prunes A", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -653,7 +653,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(listRecord.entries.map((e) => e.id)).not.toContain(aEntryId);
   });
 
-  it("row 48: only KV stores the bearer durably; session.auth, printed store, and headers never expose it", async () => {
+  it("only KV stores the bearer durably; session.auth, printed store, and headers never expose it", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -697,7 +697,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(keysHoldingBearer[0]).toMatch(/:entry:/);
   });
 
-  it("row 48a: latest verified bearer occupies local slot and publishes to KV; without KV first turn succeeds locally and fresh instance fails", async () => {
+  it("latest verified bearer occupies local slot and publishes to KV; without KV first turn succeeds locally and fresh instance fails", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -777,7 +777,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(freshNoKvClient.calls.exchanges).toHaveLength(0);
   });
 
-  it("row 48b: follow-up after expiry with unchanged session auth refreshes KV reference and fresh instance exchanges new bearer", async () => {
+  it("follow-up after expiry with unchanged session auth refreshes KV reference and fresh instance exchanges new bearer", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -835,7 +835,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(freshClient.calls.exchanges[0]?.subjectToken).toBe(token2);
   });
 
-  it("row 48c: shorter-lived local bearer does not overwrite a longer-lived KV reference on reminder", async () => {
+  it("shorter-lived local bearer does not overwrite a longer-lived KV reference on reminder", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -891,7 +891,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(freshClient.calls.exchanges[0]?.subjectToken).toBe(longToken);
   });
 
-  it("row 49: default retention uses memory only with no KV access and fails closed on a fresh instance", async () => {
+  it("default retention uses memory only with no KV access and fails closed on a fresh instance", async () => {
     const store1 = memorySubjectTokenStore();
     const token = validJwt(3600, { iss: ZONE });
     const verify = keycardAuth({
@@ -926,7 +926,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(client2.calls.exchanges).toHaveLength(0);
   });
 
-  it("row 50: failing list put skips bearer and ref writes while using local bearer; local miss with no KV or read failure fails closed", async () => {
+  it("failing list put skips bearer and ref writes while using local bearer; local miss with no KV or read failure fails closed", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);
@@ -1001,7 +1001,7 @@ describe("host-kv subject token retention (spec-version 5)", () => {
     expect(unattachedClient.calls.exchanges).toHaveLength(0);
   });
 
-  it("row 50a: sessionless headersFor in host-kv mode uses local bearer only, skipping KV and cache", async () => {
+  it("sessionless headersFor in host-kv mode uses local bearer only, skipping KV and cache", async () => {
     const baseMs = 1_700_000_000_000;
     const nowSec = Math.floor(baseMs / 1000);
     jest.spyOn(Date, "now").mockReturnValue(baseMs);

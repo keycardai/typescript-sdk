@@ -33,7 +33,7 @@ describe("bearer introspection plumbing", () => {
   });
 
   it.each([[issuer + "/", issuer], [issuer, issuer + "/"]])(
-    "bearer row 18: matches issuer-keyed credentials with or without a trailing slash (%s, %s)",
+    "matches issuer-keyed credentials with or without a trailing slash (%s, %s)",
     async (key, verifiedIssuer) => {
       const transport = jest.fn<typeof fetch>(async (input) =>
         String(input).endsWith("/oauth-authorization-server")
@@ -50,7 +50,7 @@ describe("bearer introspection plumbing", () => {
     },
   );
 
-  it("bearer row 22: caches resolved discovery per issuer but never caches token status", async () => {
+  it("caches resolved discovery per issuer but never caches token status", async () => {
     const other = "https://other.keycard.cloud";
     const post = jest.fn()
       .mockReturnValueOnce(Response.json({ active: true }))
@@ -71,7 +71,7 @@ describe("bearer introspection plumbing", () => {
     expect(post).toHaveBeenCalledTimes(3);
   });
 
-  it("bearer row 22: a stalled discovery does not block a later check for the same issuer", async () => {
+  it("a stalled discovery does not block a later check for the same issuer", async () => {
     const transport = jest.fn<typeof fetch>()
       .mockImplementationOnce(() => new Promise<Response>(() => {}))
       .mockResolvedValueOnce(Response.json({ issuer, introspection_endpoint: issuer + "/introspect" }))
@@ -88,7 +88,7 @@ describe("bearer introspection plumbing", () => {
     await expect(second).resolves.toBe(true);
   });
 
-  it("bearer row 22: a late discovery response does not replace an already refreshed endpoint", async () => {
+  it("a late discovery response does not replace an already refreshed endpoint", async () => {
     let finishFirst!: (response: Response) => void;
     const firstDiscovery = new Promise<Response>(resolve => { finishFirst = resolve; });
     const previousEndpoint = issuer + "/previous-introspect";
@@ -109,7 +109,7 @@ describe("bearer introspection plumbing", () => {
     ]);
   });
 
-  it("bearer row 20: drops failed discovery and retries only on a later request after the retry delay", async () => {
+  it("drops failed discovery and retries only on a later request after the retry delay", async () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     const now = jest.spyOn(performance, "now").mockReturnValue(0);
     const transport = jest.fn<typeof fetch>()

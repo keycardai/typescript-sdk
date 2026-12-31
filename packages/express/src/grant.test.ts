@@ -260,7 +260,7 @@ describe('grant', () => {
     expect(() => grant([RESOURCE], {} as any)).toThrow(/zoneUrl.*zoneId/);
   });
 
-  it('row 5a: records the OAuth reason on the failed resource', async () => {
+  it('records the OAuth reason on the failed resource', async () => {
     const failure = Object.assign(new OAuthError('access_denied', 'Token exchange failed'), {
       errorDescription: 'Denied', reason: 'policy_denied',
     });

@@ -33,7 +33,7 @@ describe("keycardCallbackRoute", () => {
     expect(keycardCallbackRoute({ path: "/auth/keycard" }).path).toBe("/auth/keycard");
   });
 
-  it("row 45: forwards a success callback to the attempt URL with every parameter unchanged", async () => {
+  it("forwards a success callback to the attempt URL with every parameter unchanged", async () => {
     const state = encodeCallbackState("random-1", ATTEMPT_CALLBACK);
     const response = await call(keycardCallbackRoute(), {
       code: "auth-code",
@@ -49,7 +49,7 @@ describe("keycardCallbackRoute", () => {
     expect(location.searchParams.get("iss")).toBe("https://zone.example.com");
   });
 
-  it("row 45: forwards a refusal (error, error_description) the same way", async () => {
+  it("forwards a refusal (error, error_description) the same way", async () => {
     const state = encodeCallbackState("random-1", ATTEMPT_CALLBACK);
     const response = await call(keycardCallbackRoute(), {
       error: "access_denied",
@@ -65,7 +65,7 @@ describe("keycardCallbackRoute", () => {
     expect(location.searchParams.get("state")).toBe(state);
   });
 
-  it("row 46: refuses another origin, another path, and a malformed state with 400 and no Location", async () => {
+  it("refuses another origin, another path, and a malformed state with 400 and no Location", async () => {
     const route = keycardCallbackRoute();
     const otherOrigin = encodeCallbackState(
       "r",

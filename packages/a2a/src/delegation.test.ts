@@ -216,14 +216,14 @@ describe('A2A delegation v3 peer response limit', () => {
     expect((await reader.read()).done).toBe(true);
   });
 
-  it('row 9: accepts agent cards and invocation replies above 1 MiB by default', async () => {
+  it('accepts agent cards and invocation replies above 1 MiB by default', async () => {
     globalThis.fetch = makeHarness({ peerResponse: (doc) => paddedResponse(doc, 1) }).fetch;
     const result = await new DelegationClient(CONFIG).invokeService(TARGET_URL, 'ping', options);
     expect(result.agentCard.name).toBe(TARGET_CARD_JSON.name);
     expect(result.message?.messageId).toBe('resp-1');
   });
 
-  it.each([false, true])('row 10: bounds the decoded gzip body (invocation: %s)', async (invocation) => {
+  it.each([false, true])('bounds the decoded gzip body (invocation: %s)', async (invocation) => {
     const compressed = gzipSync(JSON.stringify({ name: 'Peer' }) + ' '.repeat(1024));
     expect(compressed.byteLength).toBeLessThan(768);
     const harness = makeHarness();
@@ -256,7 +256,7 @@ describe('A2A delegation v3 peer response limit', () => {
     }
   });
 
-  it.each([200, 429, 503])('row 10a: preserves status and classifies HTTP %s', async (status) => {
+  it.each([200, 429, 503])('preserves status and classifies HTTP %s', async (status) => {
     for (const invocation of [false, true]) {
       globalThis.fetch = makeHarness({
         peerResponse: (doc, rpc) => rpc === invocation ? paddedResponse(doc, 1, status) : jsonResponse(doc),
@@ -270,7 +270,7 @@ describe('A2A delegation v3 peer response limit', () => {
     }
   });
 
-  it('row 10a: bounds invocation through the legacy transport', async () => {
+  it('bounds invocation through the legacy transport', async () => {
     globalThis.fetch = makeHarness({
       card: LEGACY_TARGET_CARD_JSON,
       peerResponse: (doc, rpc) => rpc ? paddedResponse(doc, 1) : jsonResponse(doc),
@@ -283,7 +283,7 @@ describe('A2A delegation v3 peer response limit', () => {
     });
   });
 
-  it.each([false, true])('row 11: lowers and raises the default cap (invocation: %s)', async (invocation) => {
+  it.each([false, true])('lowers and raises the default cap (invocation: %s)', async (invocation) => {
     const invoke = (maxPeerResponseBytes?: number) => invocation
       ? new DelegationClient(CONFIG, { maxPeerResponseBytes }).invokeService(TARGET_URL, 'ping', options)
       : new ServiceDiscovery({ maxPeerResponseBytes }).discoverService(TARGET_URL);
@@ -300,7 +300,7 @@ describe('A2A delegation v3 peer response limit', () => {
     await expect(invoke(65 * padding.length)).resolves.toBeDefined();
   });
 
-  it.each([1024, 65 * padding.length])('row 11: keeps the token exchange cap with peer limit %s', async (limit) => {
+  it.each([1024, 65 * padding.length])('keeps the token exchange cap with peer limit %s', async (limit) => {
     globalThis.fetch = makeHarness({ tokenResponse: paddedResponse({ access_token: 'token' }, 1) }).fetch;
     const client = new DelegationClient(CONFIG, { maxPeerResponseBytes: limit });
     await expect(client.invokeService(TARGET_URL, 'ping', options)).rejects.toMatchObject({
@@ -423,11 +423,11 @@ describe('DelegationClient invocation endpoint origins', () => {
   });
 
   it.each([
-    ['12: invokes on the same origin', `${TARGET_URL}/rpc`, []],
-    ['14: invokes on an allowlisted origin', 'https://gateway.example.com/rpc', ['HTTPS://Gateway.Example.com:443/']],
-    ['15: matches an explicit default port', 'https://agent.example.com:443/rpc', []],
-    ['15b: matches scheme and host case-insensitively', 'HTTPS://Agent.Example.com/rpc', []],
-  ])('row %s', async (_name, url, trustedEndpointOrigins) => {
+    ['invokes on the same origin', `${TARGET_URL}/rpc`, []],
+    ['invokes on an allowlisted origin', 'https://gateway.example.com/rpc', ['HTTPS://Gateway.Example.com:443/']],
+    ['matches an explicit default port', 'https://agent.example.com:443/rpc', []],
+    ['matches scheme and host case-insensitively', 'HTTPS://Agent.Example.com/rpc', []],
+  ])('%s', async (_name, url, trustedEndpointOrigins) => {
     const harness = makeHarness({ card: cardAt(url), rpcUrl: url });
     const client = makeClient(harness, { trustedEndpointOrigins });
 
@@ -440,11 +440,11 @@ describe('DelegationClient invocation endpoint origins', () => {
   });
 
   it.each([
-    ['13: refuses a different host', 'https://other.example.com/rpc', 'https://other.example.com:443', false],
-    ['15: refuses a different port', 'https://agent.example.com:8443/rpc', 'https://agent.example.com:8443', false],
-    ['15: refuses a different scheme', 'http://agent.example.com/rpc', 'http://agent.example.com:80', false],
-    ['15a: refuses another origin in a 0.3 card', 'https://other.example.com/rpc', 'https://other.example.com:443', true],
-  ])('row %s', async (_name, url, origin, legacy) => {
+    ['refuses a different host', 'https://other.example.com/rpc', 'https://other.example.com:443', false],
+    ['refuses a different port', 'https://agent.example.com:8443/rpc', 'https://agent.example.com:8443', false],
+    ['refuses a different scheme', 'http://agent.example.com/rpc', 'http://agent.example.com:80', false],
+    ['refuses another origin in a 0.3 card', 'https://other.example.com/rpc', 'https://other.example.com:443', true],
+  ])('%s', async (_name, url, origin, legacy) => {
     const card = legacy ? { ...LEGACY_TARGET_CARD_JSON, url } : cardAt(url);
     const harness = makeHarness({ card, rpcUrl: url });
     const client = makeClient(harness, { legacyCompat: { enabled: legacy } });
@@ -477,12 +477,12 @@ describe('DelegationClient invocation endpoint origins', () => {
 
   describe.each(['default fetch', 'custom fetch'])('invocation redirects with %s', (transport) => {
     it.each([
-      ['16 (307)', 307, 'https://other.example.com/rpc', [], 'https://other.example.com:443'],
-      ['16 (302)', 302, 'https://agent.example.com:8443/rpc', [], 'https://agent.example.com:8443'],
-      ['17', 307, '/next', [], null],
-      ['18', 307, 'https://other.example.com/rpc', ['https://other.example.com'], null],
-      ['19', 307, 'http://agent.example.com/rpc', [], 'http://agent.example.com:80'],
-    ] as const)('row %s', async (_row, status, location, trustedEndpointOrigins, deniedOrigin) => {
+      ['rejects a different host', 307, 'https://other.example.com/rpc', [], 'https://other.example.com:443'],
+      ['rejects a different port', 302, 'https://agent.example.com:8443/rpc', [], 'https://agent.example.com:8443'],
+      ['allows a relative redirect', 307, '/next', [], null],
+      ['allows a trusted redirect', 307, 'https://other.example.com/rpc', ['https://other.example.com'], null],
+      ['rejects a scheme downgrade', 307, 'http://agent.example.com/rpc', [], 'http://agent.example.com:80'],
+    ] as const)('%s', async (_name, status, location, trustedEndpointOrigins, deniedOrigin) => {
       const harness = makeHarness({
         peerResponse: (document, invocation) => invocation
           ? new Response(null, { status, headers: { Location: location } })

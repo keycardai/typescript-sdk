@@ -55,7 +55,7 @@ describe('web-app flow', () => {
       { query: '?scope=openid%20offline_access', scopes: ['openid'], expected: ['openid'] },
       { query: '', expected: [] },
       { query: '?scope=openid%20offline_access', expected: ['openid offline_access'] },
-    ])('row 36: web-app begin sends or preserves scope ($query, $scopes)', async ({ query, scopes, expected }) => {
+    ])('web-app begin sends or preserves scope ($query, $scopes)', async ({ query, scopes, expected }) => {
       const flow = await beginAuthorization(ISSUER, {
         clientId: 'client-123',
         redirectUri: REDIRECT_URI,
@@ -141,7 +141,7 @@ describe('web-app flow', () => {
       expect(new URL(flow.url).searchParams.getAll('resource')).toEqual([]);
     });
 
-    it('row 12: emits one resource parameter per distinct value', async () => {
+    it('emits one resource parameter per distinct value', async () => {
       mockFetch(() => jsonResponse(200, {
         ...METADATA,
         authorization_endpoint: `${AUTHORIZE_ENDPOINT}?resource=https://old`,
@@ -441,7 +441,7 @@ describe('web-app flow', () => {
       { scopes: ['openid', 'offline_access'], priorScope: 'offline_access', expected: ['openid offline_access'] },
       { scopes: [], priorScope: 'offline_access', expected: [] },
       { priorScope: 'offline_access', expected: [] },
-    ])('row 37: refresh succeeds without inferring an omitted scope ($scopes)', async ({ scopes, priorScope, expected }) => {
+    ])('refresh succeeds without inferring an omitted scope ($scopes)', async ({ scopes, priorScope, expected }) => {
       const calls = mockFetch((_url, init) => {
         const body = new URLSearchParams(String(init?.body));
         return body.get('grant_type') === 'authorization_code'

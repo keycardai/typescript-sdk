@@ -19,7 +19,7 @@ function futureDate(secondsAhead = 300): Date {
 }
 
 describe("CursorDeploymentTokenSource", () => {
-  it("workload-identity row 17: calls getOidcToken on every request and returns each opaque JWT", async () => {
+  it("calls getOidcToken on every request and returns each opaque JWT", async () => {
     const tokens = ["cursor-jwt-first", "cursor-jwt-second"];
     const getOidcToken = jest.fn(async (_audience: string): Promise<CursorOidcToken> => ({
       token: tokens.shift()!,
@@ -43,7 +43,7 @@ describe("CursorDeploymentTokenSource", () => {
     expect(second.clientId).toBe("cred-v2-1");
   });
 
-  it("workload-identity row 18: missing helper raises WorkloadIdentityConfigurationError on first fetch", async () => {
+  it("missing helper raises WorkloadIdentityConfigurationError on first fetch", async () => {
     const loadSdk = jest.fn(async () => ({}));
     const source = new CursorDeploymentTokenSource({ audience: ZONE, loadSdk });
     const credential = new WorkloadIdentity(source, { clientId: "cred-v2-1" });
@@ -65,7 +65,7 @@ describe("CursorDeploymentTokenSource", () => {
     expect(loadSdk).toHaveBeenCalledTimes(1);
   });
 
-  it("workload-identity row 18: SDK load failure raises WorkloadIdentityConfigurationError with cause", async () => {
+  it("SDK load failure raises WorkloadIdentityConfigurationError with cause", async () => {
     const cause = new Error("Cannot find package '@grok/agent-sdk'");
     const source = new CursorDeploymentTokenSource({
       audience: ZONE,
@@ -88,7 +88,7 @@ describe("CursorDeploymentTokenSource", () => {
     expect((caught as WorkloadIdentityConfigurationError).cause).toBe(cause);
   });
 
-  it("workload-identity row 18: undeclared audience error raises WorkloadIdentityConfigurationError", async () => {
+  it("undeclared audience error raises WorkloadIdentityConfigurationError", async () => {
     const oidcError = Object.assign(new Error("OIDC mint failed with HTTP 400: audience not allowed"), {
       name: "OidcTokenError",
       code: "failed",
@@ -118,7 +118,7 @@ describe("CursorDeploymentTokenSource", () => {
     expect((caught as Error).message).toMatch(/hosting\.oidc\.audiences/);
   });
 
-  it("workload-identity row 18: blank audience raises WorkloadIdentityConfigurationError at construction", () => {
+  it("blank audience raises WorkloadIdentityConfigurationError at construction", () => {
     for (const audience of ["", "   "]) {
       let caught: unknown;
       try {
@@ -133,7 +133,7 @@ describe("CursorDeploymentTokenSource", () => {
     }
   });
 
-  it("workload-identity row 19: token at or after expiresAt raises WorkloadIdentityRuntimeError", async () => {
+  it("token at or after expiresAt raises WorkloadIdentityRuntimeError", async () => {
     const nowMs = 1_700_000_000_000;
     for (const expiresAt of [new Date(nowMs), new Date(nowMs - 1000)]) {
       const source = new CursorDeploymentTokenSource({
@@ -160,7 +160,7 @@ describe("CursorDeploymentTokenSource", () => {
     }
   });
 
-  it("workload-identity row 19: transport or runtime helper failures raise WorkloadIdentityRuntimeError with cause", async () => {
+  it("transport or runtime helper failures raise WorkloadIdentityRuntimeError with cause", async () => {
     const cause = Object.assign(new Error("OIDC mint timed out"), {
       name: "OidcTokenError",
       code: "timeout",
@@ -193,7 +193,7 @@ describe("CursorDeploymentTokenSource", () => {
     [{ code: "failed", status: 503 }, true],
     [{ code: "failed", status: 401 }, false],
     [{ code: "malformed" }, false],
-  ])("workload-identity row 25: classifies helper error %o", async (details, retryable) => {
+  ])("classifies helper error %o", async (details, retryable) => {
     const cause = Object.assign(new Error("OIDC helper failed"), details);
     const source = new CursorDeploymentTokenSource({
       audience: ZONE,

@@ -269,12 +269,12 @@ describe('jsonRpcHandler with KeycardUser (A2A 1.0 dispatch)', () => {
 });
 
 describe('KeycardUser identity', () => {
-  it('row 20: uses the verified issuer and subject and preserves the trailing slash', () => {
+  it('uses the verified issuer and subject and preserves the trailing slash', () => {
     const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'shared-client', sub: 'user-a' });
     expect(user.userName).toBe('["sub","https://zone-a.example/","user-a"]');
   });
 
-  it('row 20: preserves Unicode and JSON escapes in the verified subject', () => {
+  it('preserves Unicode and JSON escapes in the verified subject', () => {
     const user = new KeycardUser({ ...VALID_TOKEN, sub: 'é"\\\n🚀' });
     expect(user.userName).toBe('["sub","https://zone-a.example/","é\\"\\\\\\n🚀"]');
   });
@@ -282,7 +282,7 @@ describe('KeycardUser identity', () => {
   it.each([
     ['single', { sub: 'agent-a' }],
     ['nested', { sub: 'agent-b', act: { sub: 'agent-a' } }],
-  ] as const)('row 21: a %s actor claim does not change ownership', (_kind, act) => {
+  ] as const)('a %s actor claim does not change ownership', (_kind, act) => {
     const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'agent-a-client', sub: 'user-a', act });
     expect(user.userName).toBe('["sub","https://zone-a.example/","user-a"]');
   });
@@ -291,7 +291,7 @@ describe('KeycardUser identity', () => {
     ['subject equals client ID', { sub: 'agent-a-client' }, '["sub","https://zone-a.example/","agent-a-client"]'],
     ['absent subject', {}, '["client_id","https://zone-a.example/","agent-a-client"]'],
     ['empty subject', { sub: '' }, '["client_id","https://zone-a.example/","agent-a-client"]'],
-  ] as const)('row 22: distinguishes owner kinds with %s', (_kind, claims, expected) => {
+  ] as const)('distinguishes owner kinds with %s', (_kind, claims, expected) => {
     const user = new KeycardUser({ ...VALID_TOKEN, clientId: 'agent-a-client', ...claims });
     expect(user.userName).toBe(expected);
   });
@@ -335,9 +335,9 @@ describe('requireBearerAuth + keycardUserBuilder (end-to-end auth path)', () => 
   }
 
   it.each([
-    ['23: users on one issuer sharing an OAuth client', ISSUER, 'user-b', '["sub","https://zone-a.example/","user-b"]'],
-    ['24: users with the same subject across issuers', 'https://zone-b.example/', 'user-a', '["sub","https://zone-b.example/","user-a"]'],
-  ] as const)('row %s can only read their own task history', async (_row, secondIssuer, secondSubject, secondOwner) => {
+    ['users on one issuer sharing an OAuth client', ISSUER, 'user-b', '["sub","https://zone-a.example/","user-b"]'],
+    ['users with the same subject across issuers', 'https://zone-b.example/', 'user-a', '["sub","https://zone-b.example/","user-a"]'],
+  ] as const)('%s can only read their own task history', async (_name, secondIssuer, secondSubject, secondOwner) => {
     const verifier = makeVerifier(null);
     jest.mocked(verifier.verifyToken).mockImplementation(async (token) => {
       if (token !== 'user-a' && token !== 'user-b') return null;

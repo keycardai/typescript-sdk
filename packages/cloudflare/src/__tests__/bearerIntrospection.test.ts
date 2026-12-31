@@ -62,7 +62,7 @@ function worker(options: Partial<KeycardWorkerOptions>) {
 }
 
 describe("Workers bearer introspection", () => {
-  it("cloudflare-workers row 1 and bearer row 21: skips introspection by default and when explicitly false", async () => {
+  it("skips introspection by default and when explicitly false", async () => {
     const post = stubZone();
     for (const options of [{}, { introspect: false }]) {
       const app = worker(options);
@@ -72,7 +72,7 @@ describe("Workers bearer introspection", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("cloudflare-workers row 2, cloudflare-workers integration row 1 and bearer row 18: uses the owner credential for another client's token", async () => {
+  it("uses the owner credential for another client's token", async () => {
     const post = stubZone();
     const app = worker({ introspect: true, credential });
     const request = await bearerRequest();
@@ -86,7 +86,7 @@ describe("Workers bearer introspection", () => {
     expect(app.handler).toHaveBeenCalledTimes(1);
   });
 
-  it("cloudflare-workers row 3 and bearer row 19: denies an inactive token with the configured challenge", async () => {
+  it("denies an inactive token with the configured challenge", async () => {
     const post = stubZone([() => Response.json({ active: false })]);
     const app = worker({ introspect: true, credential });
     const response = await app.send(await bearerRequest(issuer, ["https://another.example", resource]));
@@ -98,7 +98,7 @@ describe("Workers bearer introspection", () => {
     expect(app.handler).not.toHaveBeenCalled();
   });
 
-  it("cloudflare-workers row 4 and bearer row 20: maps a failed check to 503 with no challenge", async () => {
+  it("maps a failed check to 503 with no challenge", async () => {
     const post = stubZone([() => Response.json({ error: "invalid_client" }, { status: 401 })]);
     const app = worker({ introspect: true, credential });
     const response = await app.send();
@@ -109,7 +109,7 @@ describe("Workers bearer introspection", () => {
     expect(app.handler).not.toHaveBeenCalled();
   });
 
-  it("cloudflare-workers row 3: direct verifyRequest rejects an inactive token when introspection is enabled", async () => {
+  it("direct verifyRequest rejects an inactive token when introspection is enabled", async () => {
     const post = stubZone([() => Response.json({ active: false })]);
     const response = await verifyRequest(await bearerRequest(), {
       issuers: issuer, resourceIdentifier: resource, introspect: true, credential,
@@ -121,7 +121,7 @@ describe("Workers bearer introspection", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it("bearer row 20: direct calls with fresh options deduplicate introspection failure logs", async () => {
+  it("direct calls with fresh options deduplicate introspection failure logs", async () => {
     const post = stubZone([
       () => Response.json({ error: "invalid_client" }, { status: 401 }),
       () => Response.json({ error: "invalid_client" }, { status: 401 }),
@@ -138,7 +138,7 @@ describe("Workers bearer introspection", () => {
     expect(warn).toHaveBeenCalledWith("Bearer token introspection failed:", "invalid_client (HTTP 401)");
   });
 
-  it("bearer row 22: direct calls with fresh options reuse discovery but check token status every time", async () => {
+  it("direct calls with fresh options reuse discovery but check token status every time", async () => {
     const post = stubZone([() => Response.json({ active: true }), () => Response.json({ active: false })]);
     const fetch = jest.fn(globalThis.fetch);
     const cacheIssuer = "https://discovery-cache-worker.keycard.cloud";
@@ -153,7 +153,7 @@ describe("Workers bearer introspection", () => {
     expect(post).toHaveBeenCalledTimes(2);
   });
 
-  it("bearer row 18: direct calls discover the issuer's endpoint independently for each transport", async () => {
+  it("direct calls discover the issuer's endpoint independently for each transport", async () => {
     stubZone();
     const request = await bearerRequest();
     const discovery = issuer + "/.well-known/oauth-authorization-server";
@@ -169,13 +169,13 @@ describe("Workers bearer introspection", () => {
     }
   });
 
-  it("cloudflare-workers row 5 and bearer row 23: rejects an unauthenticating credential at construction", () => {
+  it("rejects an unauthenticating credential at construction", () => {
     expect(() => worker({ introspect: true, credential: new WorkersWebIdentity("key-without-client-id") }))
       .toThrow(ConfigurationError);
     expect(() => worker({ introspect: true })).toThrow(ConfigurationError);
   });
 
-  it("bearer row 21: skips the remote check on invalid tokens", async () => {
+  it("skips the remote check on invalid tokens", async () => {
     const post = stubZone();
     const app = worker({ introspect: true, credential, requiredScopes: ["read"] });
     expect((await app.send(await bearerRequest(issuer, "https://another.example"))).status).toBe(401);
@@ -184,10 +184,10 @@ describe("Workers bearer introspection", () => {
   });
 
   it.each([
-    { row: "25", outcome: () => Response.json({ active: true }), status: 403, error: "insufficient_scope" },
-    { row: "25a", outcome: () => Response.json({ active: false }), status: 401, error: "invalid_token" },
-    { row: "25b", outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
-  ])("bearer row $row: resolves token activity before checking scopes", async ({ outcome, status, error }) => {
+    { name: "active token lacks scope", outcome: () => Response.json({ active: true }), status: 403, error: "insufficient_scope" },
+    { name: "inactive token takes precedence", outcome: () => Response.json({ active: false }), status: 401, error: "invalid_token" },
+    { name: "upstream error takes precedence", outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
+  ])("$name: resolves token activity before checking scopes", async ({ outcome, status, error }) => {
     const post = stubZone([outcome]);
     const app = worker({ introspect: true, credential, requiredScopes: ["read"] });
     const response = await app.send();
@@ -202,7 +202,7 @@ describe("Workers bearer introspection", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it("bearer row 22: checks the same token again instead of caching an active response", async () => {
+  it("checks the same token again instead of caching an active response", async () => {
     const post = stubZone([() => Response.json({ active: true }), () => Response.json({ active: false })]);
     const app = worker({ introspect: true, credential });
     const request = await bearerRequest();
@@ -212,7 +212,7 @@ describe("Workers bearer introspection", () => {
     expect(app.handler).toHaveBeenCalledTimes(1);
   });
 
-  it("bearer rows 23 and 24: rejects an unkeyed credential and fails closed for an issuer with no credential", async () => {
+  it("rejects an unkeyed credential and fails closed for an issuer with no credential", async () => {
     const post = stubZone();
     const other = "https://other-introspection-worker.keycard.cloud";
     const options: BearerAuthOptions = { issuers: [issuer, other], resourceIdentifier: resource, introspect: true };

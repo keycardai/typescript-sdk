@@ -374,7 +374,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       return { handler, send: (token: string) => request(app).get('/').set('Authorization', `Bearer ${token}`) };
     }
 
-    it('bearer row 18 and bearer integration row 3: introspects the presented token with the resource owner credential', async () => {
+    it('introspects the presented token with the resource owner credential', async () => {
       const calls = introspectionStub();
       const route = protectedRoute({ zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true, credential });
       const token = await signToken();
@@ -385,7 +385,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(route.handler).toHaveBeenCalledTimes(1);
     });
 
-    it('express row 2 and express integration row 1: composed middleware uses its existing credential for a different client\'s token', async () => {
+    it('composed middleware uses its existing credential for a different client\'s token', async () => {
       const calls = introspectionStub();
       const app = express();
       const keycard = createKeycardMiddleware({
@@ -399,7 +399,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       }]);
     });
 
-    it('bearer row 18: introspects using the verified issuer in legacy mode without an audience', async () => {
+    it('introspects using the verified issuer in legacy mode without an audience', async () => {
       const calls = introspectionStub();
       const route = protectedRoute({ zoneUrl: ISSUER, introspect: true, credential });
       const token = await signToken();
@@ -410,7 +410,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(route.handler).toHaveBeenCalledTimes(1);
     });
 
-    it('bearer row 19, express row 3 and bearer integration row 5: rejects an inactive token whose matching audience is later', async () => {
+    it('rejects an inactive token whose matching audience is later', async () => {
       const calls = introspectionStub([() => json({ active: false })]);
       const route = protectedRoute({ zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true, credential });
       const token = await signToken(KID, ['https://other-app.example.com', AUDIENCE]);
@@ -426,7 +426,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       ['invalid_client', () => json({ error: 'invalid_client' }, 401)],
       ['server_error', () => json({ error: 'server_error' }, 500)],
       ['malformed response', () => json({ active: 'yes' })],
-    ] as const)('bearer row 20 and express row 4: maps %s failure to 503 without a challenge', async (_name, fail) => {
+    ] as const)('maps %s failure to 503 without a challenge', async (_name, fail) => {
       const calls = introspectionStub([fail]);
       const route = protectedRoute({ zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true, credential });
       const response = await route.send(await signToken()).expect(503, { error: 'temporarily_unavailable' });
@@ -435,7 +435,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(route.handler).not.toHaveBeenCalled();
     });
 
-    it('bearer row 20: maps discovery without an introspection endpoint to 503', async () => {
+    it('maps discovery without an introspection endpoint to 503', async () => {
       stubZone(url => url === DISCOVERY_URL ? json(metadata) : json(publicJwks));
       const route = protectedRoute({ zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true, credential });
       const response = await route.send(await signToken()).expect(503, { error: 'temporarily_unavailable' });
@@ -444,7 +444,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(route.handler).not.toHaveBeenCalled();
     });
 
-    it('bearer row 21 and express row 1: skips introspection for an invalid token or when disabled', async () => {
+    it('skips introspection for an invalid token or when disabled', async () => {
       const calls = introspectionStub();
       const options = { zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, credential };
       const invalid = protectedRoute({ ...options, introspect: true });
@@ -459,7 +459,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(calls).toHaveLength(0);
     });
 
-    it('bearer row 22 and bearer integration row 4: checks the same token again after session revocation', async () => {
+    it('checks the same token again after session revocation', async () => {
       const calls = introspectionStub([() => json({ active: true }), () => json({ active: false })]);
       const route = protectedRoute({ zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true, credential });
       const token = await signToken();
@@ -469,7 +469,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(route.handler).toHaveBeenCalledTimes(1);
     });
 
-    it('bearer row 23 and express row 5: rejects missing, unauthenticating and unkeyed multi-zone credentials', () => {
+    it('rejects missing, unauthenticating and unkeyed multi-zone credentials', () => {
       const options = { zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true };
       const withoutAuthentication = {
         getAuth: () => null,
@@ -481,7 +481,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       expect(() => requireBearerAuth({ verifier, resourceIdentifier: AUDIENCE, introspect: true, credential })).toThrow(ConfigurationError);
     });
 
-    it('bearer row 24: selects issuer-keyed credentials and fails closed for an unconfigured zone', async () => {
+    it('selects issuer-keyed credentials and fails closed for an unconfigured zone', async () => {
       const calls = introspectionStub();
       const issuer = 'https://a.keycard.cloud';
       const route = protectedRoute({
@@ -499,10 +499,10 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     });
 
     it.each([
-      { row: '25', outcome: () => Response.json({ active: true }), status: 403, error: 'insufficient_scope' },
-      { row: '25a', outcome: () => Response.json({ active: false }), status: 401, error: 'invalid_token' },
-      { row: '25b', outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
-    ])('bearer row $row: resolves token activity before checking scopes', async ({ outcome, status, error }) => {
+      { name: 'active token lacks scope', outcome: () => Response.json({ active: true }), status: 403, error: 'insufficient_scope' },
+      { name: 'inactive token takes precedence', outcome: () => Response.json({ active: false }), status: 401, error: 'invalid_token' },
+      { name: 'upstream error takes precedence', outcome: () => Response.json({}, { status: 500 }), status: 503, error: undefined },
+    ])('$name: resolves token activity before checking scopes', async ({ outcome, status, error }) => {
       const calls = introspectionStub([outcome]);
       const route = protectedRoute({
         zoneUrl: ISSUER, resourceIdentifier: AUDIENCE, introspect: true, credential, requiredScopes: ['read'],
@@ -519,12 +519,12 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     });
   });
 
-  it.each<{ row: string; aud: string | string[]; status: number }>([
-    { row: '8a: scalar match', aud: 'resource-b', status: 200 },
-    { row: '8b: scalar mismatch', aud: 'resource-c', status: 401 },
-    { row: '8c: array match', aud: ['resource-c', 'resource-b'], status: 200 },
-    { row: '8d: array mismatch', aud: ['resource-c', 'resource-d'], status: 401 },
-  ])('row $row', async ({ aud, status }) => {
+  it.each<{ name: string; aud: string | string[]; status: number }>([
+    { name: 'scalar match', aud: 'resource-b', status: 200 },
+    { name: 'scalar mismatch', aud: 'resource-c', status: 401 },
+    { name: 'array match', aud: ['resource-c', 'resource-b'], status: 200 },
+    { name: 'array mismatch', aud: ['resource-c', 'resource-d'], status: 401 },
+  ])('$name', async ({ aud, status }) => {
     stubZone((url) => (url === DISCOVERY_URL ? json(metadata) : json(publicJwks)));
     const app = express();
     app.use(requireBearerAuth({ zoneUrl: ISSUER, audience: ['resource-a', 'resource-b'] }));
@@ -534,11 +534,11 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     if (status === 401) expect(res.headers['www-authenticate']).toMatch(/error="invalid_token"/);
   });
 
-  it('row 8e: rejects an explicitly empty audience list at construction', () => {
+  it('rejects an explicitly empty audience list at construction', () => {
     expect(() => requireBearerAuth({ zoneUrl: ISSUER, audience: [] })).toThrow(ConfigurationError);
   });
 
-  it('row 7: legacy omission warns once and still accepts a valid token without checking its audience', async () => {
+  it('legacy omission warns once and still accepts a valid token without checking its audience', async () => {
     stubZone(url => url === DISCOVERY_URL ? json(metadata) : json(publicJwks));
     const app = express();
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -554,7 +554,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     }
   });
 
-  it('rows 1, 8, 12, 12a, 12c, 15 and integration 2: binds the exact audience and challenge independently of host headers', async () => {
+  it('binds the exact audience and challenge independently of host headers', async () => {
     stubZone(url => url === DISCOVERY_URL ? json(metadata) : json(publicJwks));
     const resourceIdentifier = 'https://api.example.com/mcp?k=v';
     const app = express();
@@ -573,7 +573,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       .expect(401).expect('WWW-Authenticate', /invalid_token/);
   });
 
-  it('row 12b and route gate 2a: treats the bare URL as root only for the challenge', async () => {
+  it('treats the bare URL as root only for the challenge', async () => {
     const app = express();
     app.use(requireBearerAuth({ zoneUrl: ISSUER, resourceIdentifier: AUDIENCE }));
     const challenge = /resource_metadata="https:\/\/api\.example\.com\/\.well-known\/oauth-protected-resource"/;
@@ -582,7 +582,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
       .expect(401).expect('WWW-Authenticate', challenge);
   });
 
-  it('rows 12d and route gate 2: uses the full target for a mounted handler and exposes host-root metadata (metadata row 10)', async () => {
+  it('uses the full target for a mounted handler and exposes host-root metadata', async () => {
     const app = express();
     const config = createKeycardMiddleware({ zoneUrl: ISSUER, resourceIdentifier: AUDIENCE + '/app/mcp' });
     app.use(config.metadataRouter());
@@ -594,11 +594,11 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
   });
 
   it.each([
-    { row: '8a, 8f', aud: 'resource-b', status: 200 },
-    { row: '8b, 8f', aud: 'resource-c', status: 401 },
-    { row: '8c', aud: ['resource-c', 'resource-b'], status: 200 },
-    { row: '8d', aud: ['resource-c', 'resource-d'], status: 401 },
-  ])('rows $row: explicit list accepts any configured value without discovery', async ({ aud, status }) => {
+    { name: 'scalar match', aud: 'resource-b', status: 200 },
+    { name: 'scalar mismatch', aud: 'resource-c', status: 401 },
+    { name: 'array match', aud: ['resource-c', 'resource-b'], status: 200 },
+    { name: 'array mismatch', aud: ['resource-c', 'resource-d'], status: 401 },
+  ])('$name: explicit list accepts any configured value without discovery', async ({ aud, status }) => {
     stubZone(url => url === DISCOVERY_URL ? json(metadata) : json(publicJwks));
     const app = express();
     app.use(requireBearerAuth({ zoneUrl: ISSUER, multiResource: true, audience: ['resource-a', 'resource-b'] }));
@@ -610,7 +610,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     }
   });
 
-  it('rows 8g, 8h and route gate 7: verifies URN and unrestricted modes without discovery', async () => {
+  it('verifies URN and unrestricted modes without discovery', async () => {
     stubZone(url => url === DISCOVERY_URL ? json(metadata) : json(publicJwks));
     const urn = 'urn:example:service';
     for (const mode of [{ resourceIdentifier: urn }, { allowAnyAudience: true }]) {
@@ -634,7 +634,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     }
   });
 
-  it('rows 16, 16a and 16c: selects request zones before reading a bearer token', async () => {
+  it('selects request zones before reading a bearer token', async () => {
     stubZone(url => url.endsWith('/oauth-authorization-server')
       ? json({ ...metadata, issuer: 'https://zabc123.keycard.cloud', jwks_uri: 'https://zabc123.keycard.cloud/jwks' })
       : json(publicJwks));
@@ -693,7 +693,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     expect(response.text).not.toContain(token);
   });
 
-  it('row 17: uses the configured issuers for a shared discovery URL', async () => {
+  it('uses the configured issuers for a shared discovery URL', async () => {
     stubZone(url => url.endsWith('/oauth-authorization-server')
       ? json({ ...metadata, issuer: new URL(url).origin, jwks_uri: new URL('/jwks', url).href })
       : json(publicJwks));
@@ -711,7 +711,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     expect(fetchSpy.mock.calls.map(([url]) => String(url)).some(url => url.includes('c.keycard.cloud'))).toBe(false);
   });
 
-  it('rows 8e, 13, 14b, 16b, 16d and 17a: rejects invalid binding combinations at construction', () => {
+  it('rejects invalid binding combinations at construction', () => {
     const resourceIdentifiersByZone = { a: AUDIENCE };
     for (const options of [
       { multiResource: true, audience: [] },
@@ -749,7 +749,7 @@ describe('requireBearerAuth when the zone is unavailable (real TokenVerifier)', 
     },
   );
 
-  it('route gate row 6: omits discovery on a different protected route with insufficient scope', async () => {
+  it('omits discovery on a different protected route with insufficient scope', async () => {
     stubZone(url => url === DISCOVERY_URL ? json(metadata) : json(publicJwks));
     const identifier = AUDIENCE + '/mcp';
     const app = express();

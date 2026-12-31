@@ -10,9 +10,9 @@ describe("handleMetadataRequest", () => {
   };
 
   it.each([
-    ["base row 12", "http://zone.example.com", false],
-    ["base row 12b", "http://[::1]:3000", true],
-  ])("%s: the proxy checks issuer %s", async (_row, issuer, allowed) => {
+    ["non-loopback HTTP", "http://zone.example.com", false],
+    ["loopback HTTP", "http://[::1]:3000", true],
+  ])("%s: the proxy checks issuer %s", async (_name, issuer, allowed) => {
     const fetch = jest.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ issuer }));
     try {
       const request = new Request("https://example.com/.well-known/oauth-authorization-server");
@@ -37,7 +37,7 @@ describe("handleMetadataRequest", () => {
     expect(result).toBeNull();
   });
 
-  it("metadata rows 1 and 7: publishes the exact configured identifier independent of the request origin", async () => {
+  it("publishes the exact configured identifier independent of the request origin", async () => {
     for (const [resourceIdentifier, suffix] of [
       ["https://example.com", ""],
       ["https://example.com/mcp?q=1", "/mcp?q=1"],
@@ -49,7 +49,7 @@ describe("handleMetadataRequest", () => {
     }
   });
 
-  it("metadata rows 8d and 8e: validates options first and skips only the verifier-only document", async () => {
+  it("validates options first and skips only the verifier-only document", async () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     try {
       for (const flags of [{ allowAnyAudience: true }, { multiResource: true }]) {
@@ -66,7 +66,7 @@ describe("handleMetadataRequest", () => {
     }
   });
 
-  it("metadata rows 4a, 4b, 9a, 9c and integration 2: only configured zones are discoverable", async () => {
+  it("only configured zones are discoverable", async () => {
     const a = "https://example.com/a/mcp";
     const b = "https://example.com/b/mcp";
     const options = { issuer: "https://keycard.cloud:9443", resourceIdentifiersByZone: { a, b } };

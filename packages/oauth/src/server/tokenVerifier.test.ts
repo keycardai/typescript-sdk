@@ -61,12 +61,12 @@ async function signWith(claims: JWTClaims, privateKey: CryptoKey, kid = KID, iss
 describe('TokenVerifier', () => {
   const nowSec = () => Math.floor(Date.now() / 1000);
 
-  it.each<{ row: string; aud: string | string[]; accepted: boolean }>([
-    { row: '8a: scalar match', aud: 'resource-b', accepted: true },
-    { row: '8b: scalar mismatch', aud: 'resource-c', accepted: false },
-    { row: '8c: array match', aud: ['resource-c', 'resource-b'], accepted: true },
-    { row: '8d: array mismatch', aud: ['resource-c', 'resource-d'], accepted: false },
-  ])('row $row', async ({ aud, accepted }) => {
+  it.each<{ name: string; aud: string | string[]; accepted: boolean }>([
+    { name: 'scalar match', aud: 'resource-b', accepted: true },
+    { name: 'scalar mismatch', aud: 'resource-c', accepted: false },
+    { name: 'array match', aud: ['resource-c', 'resource-b'], accepted: true },
+    { name: 'array mismatch', aud: ['resource-c', 'resource-d'], accepted: false },
+  ])('$name', async ({ aud, accepted }) => {
     const [pub, priv] = await Promise.all([importPublicKey(), importPrivateKey()]);
     const iat = nowSec();
     const token = await signWith({
@@ -78,7 +78,7 @@ describe('TokenVerifier', () => {
     expect((await verifier.verifyToken(token)) !== null).toBe(accepted);
   });
 
-  it('row 8e: rejects an explicitly empty audience list at construction', () => {
+  it('rejects an explicitly empty audience list at construction', () => {
     expect(() => new TokenVerifier({ issuer: ISSUER, audience: [] })).toThrow(ConfigurationError);
   });
 
@@ -115,9 +115,9 @@ describe('TokenVerifier', () => {
   });
 
   it.each([
-    { row: '4a', aud: ['resource-a', 'resource-b'], act: { sub: 'actor', act: { sub: 'previous' } }, expected: ['resource-a', 'resource-b'] },
-    { row: '4b', aud: 'resource-a', act: undefined, expected: ['resource-a'] },
-  ])('row $row: exposes the verified audiences and actor chain', async ({ aud, act, expected }) => {
+    { name: 'multiple audiences with an actor chain', aud: ['resource-a', 'resource-b'], act: { sub: 'actor', act: { sub: 'previous' } }, expected: ['resource-a', 'resource-b'] },
+    { name: 'single audience without an actor', aud: 'resource-a', act: undefined, expected: ['resource-a'] },
+  ])('$name: exposes the verified audiences and actor chain', async ({ aud, act, expected }) => {
     const [pub, priv] = await Promise.all([importPublicKey(), importPrivateKey()]);
     const token = await signWith({
       iss: ISSUER, sub: 'user-1', client_id: 'service-x',
@@ -459,7 +459,7 @@ describe('TokenVerifier', () => {
       await expect(verifier.verifyToken(token)).resolves.toBeNull();
     });
 
-    it('returns null for a kid that names an AKP key in the set (jwks-caching row 22)', async () => {
+    it('returns null for a kid that names an AKP key in the set', async () => {
       const mixed = { keys: [...PUBLIC_JWKS.keys, { kty: 'AKP', alg: 'ML-DSA-44', kid: 'pq-key-1', pub: 'A'.repeat(1750) }] };
       stubZone((url) => (url === DISCOVERY_URL ? json(metadata) : json(mixed)));
       const verifier = new TokenVerifier({
@@ -471,7 +471,7 @@ describe('TokenVerifier', () => {
       const claims = { iss: ISSUER, sub: 'user-1', aud: 'https://api.example.com', client_id: 'c1', iat: now, exp: now + 3600 };
       const akpToken = await signWith(claims, await importPrivateKey(), 'pq-key-1');
       await expect(verifier.verifyToken(akpToken)).resolves.toBeNull();
-      // An RS256 token from the same set still verifies (row 21).
+      // An RS256 token from the same set still verifies.
       await expect(verifier.verifyToken(await validToken())).resolves.not.toBeNull();
     });
 

@@ -26,7 +26,7 @@ it("rejects an unsupported algorithm at setup", () => {
   })).toThrow(ConfigurationError);
 });
 
-vectorIt.each(native ? [true, false] : [false])("row 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
+vectorIt.each(native ? [true, false] : [false])("verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
   const token = `${key.header}.${payload}.${key.signature}`;
   const options = optIn ? { algorithms: ["ML-DSA-65"] } : {};

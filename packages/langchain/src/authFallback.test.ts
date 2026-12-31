@@ -100,7 +100,7 @@ const denied = () =>
   });
 
 describe("sign-in without a checkpointer", () => {
-  it.each([false, true])("rows 69-70: fallback carries only enabled background intent (expired=%s)", async (expired) => {
+  it.each([false, true])("fallback carries only enabled background intent (expired=%s)", async (expired) => {
     const identity = expired
       ? Access.onBehalfOf(jwtWithExp(Math.floor(Date.now() / 1000) - 60))
       : undefined;

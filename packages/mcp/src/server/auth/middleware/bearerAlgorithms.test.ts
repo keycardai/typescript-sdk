@@ -43,7 +43,7 @@ it("reports unsupported configured ML-DSA once before inspecting credentials", a
   expect(report.mock.calls[0][0]).toBeInstanceOf(ConfigurationError);
 });
 
-vectorIt.each(native ? [true, false] : [false])("row 26: verifies ML-DSA only with opt-in (%s)", async (optIn) => {
+vectorIt.each(native ? [true, false] : [false])("verifies ML-DSA only with opt-in (%s)", async (optIn) => {
   const payload = Buffer.from(JSON.stringify(vectors.claims)).toString("base64url");
   const token = `${key.header}.${payload}.${key.signature}`;
   const options = optIn ? { algorithms: ["ML-DSA-65"] } : {};
@@ -63,7 +63,7 @@ vectorIt.each(native ? [true, false] : [false])("row 26: verifies ML-DSA only wi
   else expect(response.headers["www-authenticate"]).toContain('error="invalid_token"');
 });
 
-it("row 27: rejects a supplied verifier with an allowlist at construction", () => {
+it("rejects a supplied verifier with an allowlist at construction", () => {
   const verifier = { verifyAccessToken: async () => { throw new Error("unexpected verification"); } };
   expect(() => requireBearerAuth({ verifier, algorithms: [] })).toThrow(ConfigurationError);
 });

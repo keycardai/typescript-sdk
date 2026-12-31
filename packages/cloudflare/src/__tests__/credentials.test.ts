@@ -22,7 +22,7 @@ function readClaims(assertion: string) {
 }
 
 describe("WorkersClientSecret", () => {
-  it("row 7: provides a Basic header and no form fields", async () => {
+  it("provides a Basic header and no form fields", async () => {
     const credential = new WorkersClientSecret("client", "secret");
 
     expect(providesClientAuthentication(credential)).toBe(true);
@@ -32,7 +32,7 @@ describe("WorkersClientSecret", () => {
     });
   });
 
-  it("row 8: encodes the client ID and secret before constructing the Basic header", async () => {
+  it("encodes the client ID and secret before constructing the Basic header", async () => {
     const credential = new WorkersClientSecret("ua:client", "a b+%41");
 
     await expect(credential.clientAuthentication(ISSUER, TOKEN_ENDPOINT)).resolves.toEqual({
@@ -43,7 +43,7 @@ describe("WorkersClientSecret", () => {
 });
 
 describe("WorkersWebIdentity client assertions", () => {
-  it("row 4: keeps the key ID fallback for token exchange without a client ID", async () => {
+  it("keeps the key ID fallback for token exchange without a client ID", async () => {
     const credential = new WorkersWebIdentity(generateRsaPem("pkcs8"), "legacy-key");
 
     const request = await credential.prepareTokenExchangeRequest("subject-token", "https://api.example.test", {
@@ -57,7 +57,7 @@ describe("WorkersWebIdentity client assertions", () => {
     });
   });
 
-  it("row 4: treats an empty client ID as missing for token exchange and client authentication", async () => {
+  it("treats an empty client ID as missing for token exchange and client authentication", async () => {
     const credential = new WorkersWebIdentity(generateRsaPem("pkcs8"), { keyId: "legacy-key", clientId: "" });
 
     const request = await credential.prepareTokenExchangeRequest("subject-token", "https://api.example.test", {
@@ -73,7 +73,7 @@ describe("WorkersWebIdentity client assertions", () => {
     await expect(credential.clientAuthentication(ISSUER, TOKEN_ENDPOINT)).rejects.toThrow(ConfigurationError);
   });
 
-  it("row 4: requires the token endpoint rather than using the client ID as the audience", async () => {
+  it("requires the token endpoint rather than using the client ID as the audience", async () => {
     const credential = new WorkersWebIdentity(generateRsaPem("pkcs8"), { clientId: "client-abc" });
 
     await expect(credential.prepareTokenExchangeRequest("subject-token", "https://api.example.test")).rejects.toThrow(
@@ -81,7 +81,7 @@ describe("WorkersWebIdentity client assertions", () => {
     );
   });
 
-  it("row 10: uses the resource client ID ahead of the configured client ID in token exchange", async () => {
+  it("uses the resource client ID ahead of the configured client ID in token exchange", async () => {
     const credential = new WorkersWebIdentity(generateRsaPem("pkcs8"), { clientId: "client-abc" });
 
     const request = await credential.prepareTokenExchangeRequest("subject-token", "https://api.example.test", {
@@ -96,7 +96,7 @@ describe("WorkersWebIdentity client assertions", () => {
     });
   });
 
-  it("row 7: provides a fresh JWT assertion for the supplied endpoint, with no headers", async () => {
+  it("provides a fresh JWT assertion for the supplied endpoint, with no headers", async () => {
     const credential = new WorkersWebIdentity(generateRsaPem("pkcs8"), {
       clientId: "client-abc",
       keyId: "test-key",
@@ -131,7 +131,7 @@ describe("WorkersWebIdentity client assertions", () => {
     expect(tokenClaims.jti).not.toBe(claims.jti);
   });
 
-  it("row 8: reports missing client ID as a configuration error before importing the key", async () => {
+  it("reports missing client ID as a configuration error before importing the key", async () => {
     const credential = new WorkersWebIdentity("not-a-pem", "legacy-key");
 
     expect(() => credential.checkClientAuthentication()).toThrow(ConfigurationError);
