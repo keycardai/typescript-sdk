@@ -7,7 +7,7 @@ import {
   exchangeAuthorizationCode,
   authenticate,
 } from './pkce.js';
-import { ConfigurationError, OAuthError } from './errors.js';
+import { ConfigurationError, OAuthError, isInsufficientAuthorization } from './errors.js';
 import type { ApplicationCredential } from './credentials.js';
 import { WebIdentity } from './server/webIdentity.js';
 import { WorkloadIdentity } from './server/workloadIdentity.js';
@@ -246,6 +246,20 @@ describe('exchangeAuthorizationCode', () => {
       status: 502,
       retryable: true,
     });
+  });
+
+  it.each([429, 503])('does not classify HTTP %i as insufficient authorization', async (status) => {
+    fetchMock
+      .mockImplementationOnce(async () => metadataResponse())
+      .mockImplementationOnce(async () => jsonResponse(status, { error: 'insufficient_authorization' }));
+
+    const failure = exchangeAuthorizationCode(ISSUER, 'code', {
+      codeVerifier: 'v',
+      redirectUri: 'http://localhost:8080/callback',
+    });
+    await expect(failure).rejects.toBeInstanceOf(OAuthError);
+    await expect(failure).rejects.toMatchObject({ errorCode: 'insufficient_authorization', status });
+    expect(await failure.catch(isInsufficientAuthorization)).toBe(false);
   });
 
   it('base row 12c: rejects HTTP 302 with OAuthError carrying status 302 and does not follow it', async () => {
